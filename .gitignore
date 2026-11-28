@@ -1,0 +1,31 @@
+# Dependencies and build output
+node_modules/
+dist/
+.turbo/
+target/
+build/
+.gradle/
+.terraform/
+*.iml
+
+# IDE and OS files (IDE run configurations may contain credentials)
+.idea/
+.vscode/
+.DS_Store
+
+# Secrets and credentials: never commit these
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.jks
+*.keystore
+local.properties
+*.tfstate
+*.tfstate.*
+*.tfvars
+!*.tfvars.example
+kubeconfig*
