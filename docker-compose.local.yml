@@ -1,0 +1,37 @@
+services:
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0.1
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:?Set KEYCLOAK_ADMIN in .env.local}
+      KEYCLOAK_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?Set KEYCLOAK_ADMIN_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./infra/keycloak:/opt/keycloak/data/import:ro
+
+  identity-db:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: identity
+      POSTGRES_USER: ${IDENTITY_DB_USER:?Set IDENTITY_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - identity-db-data:/var/lib/postgresql/data
+
+  store-db:
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: store
+      POSTGRES_USER: ${STORE_DB_USER:?Set STORE_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${STORE_DB_PASSWORD:?Set STORE_DB_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - store-db-data:/var/lib/postgresql/data
+
+volumes:
+  identity-db-data:
+  store-db-data:
