@@ -2,9 +2,10 @@
   "name": "vengaveci",
   "version": "0.1.0",
   "private": true,
+  "packageManager": "npm@11.6.2",
   "description": "VengaVeci monorepo: services, clients, contracts, and infrastructure",
   "engines": { "node": ">=20" },
-  "workspaces": ["apps/*", "packages/*"],
+  "workspaces": ["apps/*", "packages/*", "services/*"],
   "scripts": {
     "build": "turbo run build",
     "test": "turbo run test",

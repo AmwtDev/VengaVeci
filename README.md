@@ -20,6 +20,13 @@ Multi-tenant SaaS for neighborhood stores in Quito, Ecuador.
 - Java 21 (see `.java-version`)
 - Docker
 
+## Configuration
+
+Both services read database settings from `DB_URL`, `DB_USERNAME`, and
+`DB_PASSWORD` environment variables. `CONFIG_SERVER_URL` and
+`EUREKA_SERVER_URL` can override the local service defaults. Keep credentials
+outside the repository.
+
 ## Work rule
 
 Every branch, commit, and pull request carries the Jira key (for example `AM-9`).
