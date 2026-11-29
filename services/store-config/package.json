@@ -1,0 +1,8 @@
+{
+  "name": "@vengaveci/store-config",
+  "private": true,
+  "scripts": {
+    "build": "mvn -q -f ../../pom.xml -pl services/store-config -am -DskipTests package",
+    "test": "mvn -q -f ../../pom.xml -pl services/store-config -am verify"
+  }
+}
