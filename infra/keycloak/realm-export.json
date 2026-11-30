@@ -237,7 +237,8 @@
         "realm-management": [
           "query-users",
           "view-users",
-          "manage-users"
+          "manage-users",
+          "view-realm"
         ]
       }
     }

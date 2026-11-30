@@ -34,11 +34,12 @@ secret defaults:
 
 The `identity-tenant` service account must be granted the least-privilege
 Keycloak realm-management permissions required to create and delete users and
-assign realm roles. The checked-in realm export grants only `query-users`,
-`view-users`, and `manage-users` to this service account; it does not grant
-`realm-admin`. Owner creation sets the `tenant_id` attribute, assigns the
-`OWNER` realm role, and requires `UPDATE_PASSWORD`; sending the invitation link
-is pending SMTP delivery.
+assign realm roles. The checked-in realm export grants `query-users`,
+`view-users`, `manage-users`, and `view-realm` to this service account.
+`view-realm` is needed to look up the `OWNER` realm-role representation before
+assigning it. The account does not receive `realm-admin`. Owner creation sets
+the `tenant_id` attribute, assigns the `OWNER` realm role, and requires
+`UPDATE_PASSWORD`; sending the invitation link is pending SMTP delivery.
 
 The `local` profile uses port `8081` and a local PostgreSQL URL when `DB_URL`
 is not set. Its username and password accept the canonical `DB_USERNAME` and
