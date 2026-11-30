@@ -227,5 +227,19 @@
       ],
       "optionalClientScopes": []
     }
+  ],
+  "users": [
+    {
+      "username": "service-account-identity-tenant",
+      "enabled": true,
+      "serviceAccountClientId": "identity-tenant",
+      "clientRoles": {
+        "realm-management": [
+          "query-users",
+          "view-users",
+          "manage-users"
+        ]
+      }
+    }
   ]
 }
