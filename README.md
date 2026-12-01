@@ -33,8 +33,14 @@ Every branch, commit, and pull request carries the Jira key (for example `AM-9`)
 
 Documentation: Confluence space AM, *VengaVeci Documentation*.
 
-## CI and QA promotion
+## Branch, QA, and cloud deployment flow
 
-GitHub Actions runs `.github/workflows/ci.yml` for pull requests and pushes to `dev` and `QA`. It runs the Maven unit, web-security, and Testcontainers persistence suites; builds the web application; validates the local Compose configuration; and builds the Identity and Stores container images. A promotion from `dev` to `QA` should be a pull request so the same checks run before and after merge.
+`feature/AM-xxx` → pull request → `dev` (integration) → promotion pull request → `QA` (AWS deployment and testing) → later approved release/tag → Production. `dev` is a Git branch, not an AWS environment. A merge to `QA` should trigger the protected deployment after Terraform and release automation are implemented.
 
-The QA Terraform environment is still a placeholder (`infra/terraform/environments/qa` contains only `.gitkeep`), and no Terraform modules or cloud deployment workflow exist yet. This CI validates and packages the services; it does not create or update cloud resources. Add the reviewed Terraform configuration, remote state, and a GitHub Actions cloud identity/role before enabling `terraform plan` and an approved QA apply.
+The current `.github/workflows/ci.yml` runs on pull requests and pushes to `dev` and `QA`. It verifies the web build and BFF syntax, JSON configuration, Maven unit and Testcontainers persistence suites, Compose configuration, and Identity/Stores container image builds. It does not deploy to AWS or run post-deployment end-to-end tests. The QA Terraform directory is a placeholder and there are no Terraform modules or cloud deployment workflow yet. QA deployment therefore remains future work tracked in Jira AM-25 and AM-26.
+
+For QA, the intended gate includes unit, integration/persistence, contract, API functional, post-deployment smoke, and role/tenant authorization tests. End-to-end customer and owner journeys should be added as those flows move beyond mock screens. Report only implemented test suites as passing.
+
+## Local frontend container
+
+Docker Compose currently defines Keycloak, databases, Identity and Stores microservices, and optional n8n/Mailpit. It does not define a frontend container. The React/Vite frontend runs on the host with `npm run dev --workspace apps/web` at port 5173, and its Node BFF runs separately with `npm run dev:bff --workspace apps/web` at port 5174. Thus the frontend is usable locally but will not appear in Docker Desktop. See [`apps/web/README.md`](apps/web/README.md) for the complete start sequence.
