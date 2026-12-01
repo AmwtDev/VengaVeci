@@ -1,6 +1,8 @@
 {
   "realm": "vengaveci",
   "enabled": true,
+  "registrationAllowed": true,
+  "verifyEmail": false,
   "accessTokenLifespan": 300,
   "ssoSessionIdleTimeout": 1800,
   "ssoSessionMaxLifespan": 28800,
@@ -29,6 +31,9 @@
       },
       {
         "name": "ADMIN_SAAS"
+      },
+      {
+        "name": "CUSTOMER"
       }
     ]
   },
@@ -125,6 +130,84 @@
           }
         }
       ]
+    },
+    {
+      "name": "profile",
+      "description": "Standard OpenID Connect user profile claims.",
+      "protocol": "openid-connect",
+      "attributes": {
+        "display.on.consent.screen": "false",
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "preferred_username",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "username",
+            "claim.name": "preferred_username",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "given_name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "firstName",
+            "claim.name": "given_name",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        },
+        {
+          "name": "family_name",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "lastName",
+            "claim.name": "family_name",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "name": "email",
+      "description": "Standard OpenID Connect email claim.",
+      "protocol": "openid-connect",
+      "attributes": {
+        "display.on.consent.screen": "false",
+        "include.in.token.scope": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "email",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-property-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.attribute": "email",
+            "claim.name": "email",
+            "jsonType.label": "String",
+            "access.token.claim": "true",
+            "id.token.claim": "true",
+            "userinfo.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "clients": [
@@ -151,7 +234,9 @@
       "defaultClientScopes": [
         "roles",
         "tenant_id",
-        "vengaveci-api"
+        "vengaveci-api",
+        "profile",
+        "email"
       ],
       "optionalClientScopes": []
     },
@@ -178,7 +263,9 @@
       "defaultClientScopes": [
         "roles",
         "tenant_id",
-        "vengaveci-api"
+        "vengaveci-api",
+        "profile",
+        "email"
       ],
       "optionalClientScopes": []
     },
@@ -205,7 +292,9 @@
       "defaultClientScopes": [
         "roles",
         "tenant_id",
-        "vengaveci-api"
+        "vengaveci-api",
+        "profile",
+        "email"
       ],
       "optionalClientScopes": []
     },

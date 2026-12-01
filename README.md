@@ -32,3 +32,9 @@ outside the repository.
 Every branch, commit, and pull request carries the Jira key (for example `AM-9`).
 
 Documentation: Confluence space AM, *VengaVeci Documentation*.
+
+## CI and QA promotion
+
+GitHub Actions runs `.github/workflows/ci.yml` for pull requests and pushes to `dev` and `QA`. It runs the Maven unit, web-security, and Testcontainers persistence suites; builds the web application; validates the local Compose configuration; and builds the Identity and Stores container images. A promotion from `dev` to `QA` should be a pull request so the same checks run before and after merge.
+
+The QA Terraform environment is still a placeholder (`infra/terraform/environments/qa` contains only `.gitkeep`), and no Terraform modules or cloud deployment workflow exist yet. This CI validates and packages the services; it does not create or update cloud resources. Add the reviewed Terraform configuration, remote state, and a GitHub Actions cloud identity/role before enabling `terraform plan` and an approved QA apply.

@@ -4,6 +4,7 @@ dist/
 .turbo/
 graphify-out/
 target/
+*.tsbuildinfo
 build/
 .gradle/
 .terraform/

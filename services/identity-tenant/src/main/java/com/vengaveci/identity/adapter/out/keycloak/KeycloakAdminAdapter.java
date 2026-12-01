@@ -6,9 +6,11 @@ import java.util.Map;
 import java.util.UUID;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.MediaType;
 import org.springframework.stereotype.Component;
+import org.springframework.util.StringUtils;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
 import org.springframework.web.client.RestClient;
@@ -32,18 +34,27 @@ public class KeycloakAdminAdapter implements KeycloakAdminPort {
 	private final URI adminRealmEndpoint;
 	private final String clientSecret;
 
+	public KeycloakAdminAdapter(RestClient.Builder restClientBuilder, String issuerUri, String clientSecret) {
+		this(restClientBuilder, issuerUri, clientSecret, "");
+	}
+
+	@Autowired
 	public KeycloakAdminAdapter(
 			RestClient.Builder restClientBuilder,
 			@Value("${KEYCLOAK_ISSUER_URI}") String issuerUri,
-			@Value("${KEYCLOAK_IDENTITY_CLIENT_SECRET:${IDENTITY_CLIENT_SECRET}}") String clientSecret) {
+			@Value("${KEYCLOAK_IDENTITY_CLIENT_SECRET:${IDENTITY_CLIENT_SECRET}}") String clientSecret,
+			@Value("${KEYCLOAK_SERVER_BASE_URI:}") String serverBaseUri) {
 		this.restClient = restClientBuilder.build();
 		URI issuer = URI.create(issuerUri.replaceAll("/+$", ""));
 		if (issuer.getRawPath() == null || !issuer.getRawPath().matches(".*/realms/[^/]+")) {
 			throw new IllegalArgumentException("KEYCLOAK_ISSUER_URI must identify a Keycloak realm.");
 		}
-		this.tokenEndpoint = URI.create(issuer + "/protocol/openid-connect/token");
-		this.adminRealmEndpoint = URI.create(
-				issuer.getScheme() + "://" + issuer.getRawAuthority() + "/admin" + issuer.getRawPath());
+		String internalOrigin = StringUtils.hasText(serverBaseUri)
+				? serverBaseUri.replaceAll("/+$", "")
+				: issuer.getScheme() + "://" + issuer.getRawAuthority();
+		String realmPath = issuer.getRawPath();
+		this.tokenEndpoint = URI.create(internalOrigin + realmPath + "/protocol/openid-connect/token");
+		this.adminRealmEndpoint = URI.create(internalOrigin + "/admin" + realmPath);
 		this.clientSecret = clientSecret;
 	}
 
