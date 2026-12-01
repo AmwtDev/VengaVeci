@@ -24,9 +24,9 @@ infra/terraform/
 From the repository root, create a local backend config file from the corresponding example, replacing the bucket name and region. The local backend config is not committed.
 
 ```powershell
-Copy-Item infra/terraform/environments/qa/backend.hcl.example infra/terraform/environments/qa/backend.hcl
+Copy-Item infra/terraform/environments/qa/backend.tf.example infra/terraform/environments/qa/backend.hcl
 terraform -chdir=infra/terraform/environments/qa init -backend-config=backend.hcl
-terraform -chdir=infra/terraform/environments/qa fmt -check -recursive
+terraform fmt -check -recursive infra/terraform
 terraform -chdir=infra/terraform/environments/qa validate
 terraform -chdir=infra/terraform/environments/qa plan
 ```
