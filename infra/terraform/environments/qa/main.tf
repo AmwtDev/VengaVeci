@@ -12,12 +12,13 @@ terraform {
 }
 
 provider "aws" {
-  region = var.aws_region
+  region              = var.region
+  allowed_account_ids = [var.account_id]
 
   default_tags {
     tags = {
       Project     = "VengaVeci"
-      Environment = "qa"
+      Environment = var.environment
       ManagedBy   = "Terraform"
     }
   }
@@ -26,12 +27,12 @@ provider "aws" {
 module "network" {
   source = "../../modules/network"
 
-  name               = "vengaveci-qa"
+  name               = "vengaveci-${var.environment}"
   vpc_cidr           = "10.40.0.0/16"
   az_count           = 2
   single_nat_gateway = true
   tags = {
-    Environment = "qa"
+    Environment = var.environment
     Owner       = "VengaVeci"
   }
 }

@@ -98,7 +98,9 @@ resource "aws_eip" "nat" {
 
   tags = merge(local.common_tags, {
     Name = "${var.name}-nat-${count.index + 1}"
-  })
+    }, var.single_nat_gateway ? {
+    Cleanup = "end-of-session"
+  } : {})
 
   depends_on = [aws_internet_gateway.this]
 }
@@ -111,7 +113,9 @@ resource "aws_nat_gateway" "this" {
 
   tags = merge(local.common_tags, {
     Name = "${var.name}-nat-${count.index + 1}"
-  })
+    }, var.single_nat_gateway ? {
+    Cleanup = "end-of-session"
+  } : {})
 }
 
 resource "aws_route_table" "private" {

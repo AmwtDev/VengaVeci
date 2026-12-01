@@ -14,25 +14,35 @@ infra/terraform/
 
 ## Prerequisites
 
-1. Use an active AWS Academy Learner Lab session in an allowed region (currently documented as `us-east-1` or `us-west-2`).
+1. Use an active AWS Academy Learner Lab session in `us-east-1` and select the `lab-qa` profile.
 2. Bootstrap an encrypted, private, versioned S3 bucket for Terraform state. Keep state keys separate: `vengaveci/qa/terraform.tfstate` and `vengaveci/production/terraform.tfstate`. Enable S3 native state locking (`use_lockfile`) and block public access.
 3. Configure temporary AWS Academy credentials in the shell only. Never commit credentials or state.
-4. Check Academy quotas, available AZs and estimated cost before planning or applying. QA uses one NAT gateway to reduce cost; Production uses one per AZ for egress availability.
+4. Check Academy quotas, available AZs and estimated cost before planning or applying. QA uses one NAT gateway to reduce cost; it is tagged `Cleanup=end-of-session`.
+5. The QA EKS control plane and managed nodes reference the existing `LabRole`; Terraform does not create IAM roles. EKS API access must be restricted to the operator CIDRs in the local tfvars file.
+6. The ALB uses the existing ACM certificate for `qa.testint.vengaveci.com`. The certificate must be `ISSUED`, and the DNS owner must point that hostname to the ALB before enabling login. Terraform does not manage external DNS.
+7. RDS manages its master password in Secrets Manager. Never copy the generated password into Terraform variables, Kubernetes manifests, or logs.
 
-## Initialize and plan
+## Format and validate
 
-From the repository root, create a local backend config file from the corresponding example, replacing the bucket name and region. The local backend config is not committed.
+```powershell
+Copy-Item infra/terraform/environments/qa-743284514140.tfvars.example infra/terraform/environments/qa-743284514140.tfvars
+terraform -chdir=infra/terraform/environments/qa init -backend=false -input=false
+terraform fmt -check -recursive infra/terraform
+terraform -chdir=infra/terraform/environments/qa validate
+```
+
+## Plan with shared state
+
+The S3 state bucket must already exist. From the repository root, create a local backend config from the example and replace the bucket name. The backend config is not committed.
 
 ```powershell
 Copy-Item infra/terraform/environments/qa/backend.tf.example infra/terraform/environments/qa/backend.hcl
-terraform -chdir=infra/terraform/environments/qa init -backend-config=backend.hcl
-terraform fmt -check -recursive infra/terraform
-terraform -chdir=infra/terraform/environments/qa validate
-terraform -chdir=infra/terraform/environments/qa plan
+terraform -chdir=infra/terraform/environments/qa init -backend-config=backend.hcl -input=false
+terraform -chdir=infra/terraform/environments/qa plan -var-file=../qa-743284514140.tfvars
 ```
 
-Review and approve the plan before any shared-account apply. Repeat with the Production root only after QA is accepted. Do not apply until the account, region, quota, budget and state bucket are confirmed.
+The checked-in `.tfvars.example` contains placeholders only; the actual `.tfvars` is ignored by Git. For shared state, initialize with the encrypted S3 backend config instead of `-backend=false`. Review and approve the plan before any shared-account apply. Do not apply until the certificate is issued, DNS is ready, and the account, region, quota, budget and state bucket are confirmed.
 
 ## AM-25 remaining scope
 
-This first slice establishes environment isolation and VPC networking. EKS, ECR, per-service RDS, Secrets Manager, platform workloads (Keycloak, Config Server, Eureka), DNS, and observability remain to be added and validated against AWS Academy quotas before AM-25 can be completed. Domain names and Route 53 zone IDs are not yet available in Jira or the repository.
+This slice provisions QA networking, EKS, the public ALB, ECR for the two backend services, and a private PostgreSQL database for Keycloak. Keycloak, Config Server, Eureka, DNS records and observability are separate follow-up work. The DNS record remains owned externally; no Terraform apply has been run.
