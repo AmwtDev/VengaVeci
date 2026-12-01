@@ -2,7 +2,7 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $envFile = Join-Path $repoRoot '.env.local'
-$tenantId = 'tenant-local-test-001'
+$tenantId = '5a3df90e-cc18-4ca8-9abd-f09b24b5fc9d'
 $username = 'am32-test-user'
 $issuerUri = $null
 $adminBaseUri = $null
