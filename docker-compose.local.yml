@@ -20,6 +20,11 @@ services:
       - "127.0.0.1:5433:5432"
     volumes:
       - identity-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
 
   store-db:
     image: postgres:16.6-alpine
@@ -31,7 +36,139 @@ services:
       - "127.0.0.1:5434:5432"
     volumes:
       - store-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  identity-tenant:
+    profiles: ["microservices"]
+    image: vengaveci/identity-tenant:local
+    build:
+      context: .
+      dockerfile: services/identity-tenant/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      KEYCLOAK_SERVER_BASE_URI: http://keycloak:8080
+      KEYCLOAK_IDENTITY_CLIENT_SECRET: ${IDENTITY_CLIENT_SECRET:?Set IDENTITY_CLIENT_SECRET in .env.local}
+      IDENTITY_DB_USER: ${IDENTITY_DB_USER:?Set IDENTITY_DB_USER in .env.local}
+      IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env.local}
+      DB_URL: jdbc:postgresql://identity-microservice-db:5432/identity
+      DB_USERNAME: ${IDENTITY_DB_USER:?Set IDENTITY_DB_USER in .env.local}
+      DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:${IDENTITY_SERVICE_PORT:-8081}:8081"
+    depends_on:
+      identity-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8081/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  store-config:
+    profiles: ["microservices"]
+    image: vengaveci/store-config:local
+    build:
+      context: .
+      dockerfile: services/store-config/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      STORE_DB_USER: ${STORE_DB_USER:?Set STORE_DB_USER in .env.local}
+      STORE_DB_PASSWORD: ${STORE_DB_PASSWORD:?Set STORE_DB_PASSWORD in .env.local}
+      DB_URL: jdbc:postgresql://store-microservice-db:5432/store
+      DB_USERNAME: ${STORE_DB_USER:?Set STORE_DB_USER in .env.local}
+      DB_PASSWORD: ${STORE_DB_PASSWORD:?Set STORE_DB_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:${STORE_SERVICE_PORT:-8082}:8082"
+    depends_on:
+      store-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8082/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  identity-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: identity
+      POSTGRES_USER: ${IDENTITY_DB_USER:?Set IDENTITY_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env.local}
+    volumes:
+      - identity-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  store-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: store
+      POSTGRES_USER: ${STORE_DB_USER:?Set STORE_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${STORE_DB_PASSWORD:?Set STORE_DB_PASSWORD in .env.local}
+    volumes:
+      - store-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  n8n:
+    profiles: ["automation"]
+    image: n8nio/n8n:2.49.9
+    environment:
+      GENERIC_TIMEZONE: America/Guayaquil
+      TZ: America/Guayaquil
+      N8N_HOST: localhost
+      N8N_PORT: 5678
+      N8N_PROTOCOL: http
+      WEBHOOK_URL: http://127.0.0.1:5678/
+      N8N_ENFORCE_SETTINGS_FILE_PERMISSIONS: "true"
+      N8N_DIAGNOSTICS_ENABLED: "false"
+      N8N_PERSONALIZATION_ENABLED: "false"
+      N8N_SECURE_COOKIE: "false"
+      N8N_BLOCK_ENV_ACCESS_IN_NODE: "true"
+    ports:
+      - "127.0.0.1:5678:5678"
+    volumes:
+      - n8n-data:/home/node/.n8n
+      - ./automation/n8n/account-notifications.json:/home/node/workflows/account-notifications.json:ro
+    depends_on:
+      - mailpit
+    restart: unless-stopped
+
+  mailpit:
+    profiles: ["automation"]
+    image: axllent/mailpit:latest
+    ports:
+      - "127.0.0.1:1025:1025"
+      - "127.0.0.1:8025:8025"
+    restart: unless-stopped
 
 volumes:
   identity-db-data:
   store-db-data:
+  identity-microservice-db-data:
+  store-microservice-db-data:
+  n8n-data:

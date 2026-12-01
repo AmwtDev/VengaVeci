@@ -1,0 +1,16 @@
+.git
+.gitignore
+.env
+.env.*
+!.env.example
+node_modules
+**/node_modules
+**/target
+**/build
+**/dist
+.turbo
+.terraform
+.local-run
+.vscode
+.idea
+*.log

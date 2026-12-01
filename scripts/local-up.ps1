@@ -128,6 +128,8 @@ $clientBody = $clientRepresentation | ConvertTo-Json -Depth 50
 $updateUri = "$keycloakBaseUri/admin/realms/vengaveci/clients/$($clientRepresentation['id'])"
 $null = Invoke-RestMethod -Uri $updateUri -Headers $headers -Method Put -ContentType 'application/json' -Body $clientBody
 
+& (Join-Path $PSScriptRoot 'local-enable-self-registration.ps1')
+
 Write-Output 'Local dependencies are ready.'
 Write-Output 'Keycloak:       http://127.0.0.1:8080'
 Write-Output 'identity-tenant: http://127.0.0.1:8081'

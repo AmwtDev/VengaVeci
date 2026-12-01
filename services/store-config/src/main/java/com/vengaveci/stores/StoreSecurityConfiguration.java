@@ -43,8 +43,11 @@ class StoreSecurityConfiguration {
 
 	@Bean
 	JwtDecoder storeJwtDecoder(
-			@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuerUri) {
-		NimbusJwtDecoder decoder = NimbusJwtDecoder.withIssuerLocation(issuerUri).build();
+			@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuerUri,
+			@Value("${spring.security.oauth2.resourceserver.jwt.jwk-set-uri:}") String jwkSetUri) {
+		NimbusJwtDecoder decoder = jwkSetUri.isBlank()
+				? NimbusJwtDecoder.withIssuerLocation(issuerUri).build()
+				: NimbusJwtDecoder.withJwkSetUri(jwkSetUri).build();
 		decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<>(
 				JwtValidators.createDefaultWithIssuer(issuerUri),
 				new ApiAudienceValidator()));
