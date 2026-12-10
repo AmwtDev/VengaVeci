@@ -1,38 +1,39 @@
-# Store Configuration Service
+# Stores and Configuration Service
 
-The service provides a REST API for an authenticated store owner to create, retrieve, update, and activate their store. The store is scoped by the authenticated token's `tenant_id`; clients cannot choose or change it in the request body. The authenticated Keycloak subject (`sub`) is retained as the creator/audit identifier.
+The service provides the owner-only store configuration API under
+`/api/v1/owner/stores`. Store ownership is derived from the verified Keycloak
+`tenant_id` claim; the request body cannot choose the tenant.
 
-All business endpoints require a valid access token with the `vengaveci-api` audience and the realm role `OWNER`. A tenant can have one store. Store lookups and updates are scoped by both the store ID and the authenticated tenant, so another tenant's store is returned as not found without disclosing whether it exists. Tokens without a non-empty `tenant_id` are forbidden.
+## API
 
-## Endpoints
+- `POST /api/v1/owner/stores` creates a store in `DRAFT`.
+- `GET /api/v1/owner/stores/{storeId}` reads a store in the caller's tenant.
+- `PATCH /api/v1/owner/stores/{storeId}` updates only supplied fields.
+- `POST /api/v1/owner/stores/{storeId}/activation` activates a ready store.
 
-| Method | Path | Success |
-| --- | --- | --- |
-| `POST` | `/api/v1/stores` | `201 Created` |
-| `GET` | `/api/v1/stores/{storeId}` | `200 OK` |
-| `PUT` | `/api/v1/stores/{storeId}` | `200 OK` |
-| `POST` | `/api/v1/stores/{storeId}/activate` | `200 OK` |
+Activation requires a non-empty `commercialName` and `city`. An active store
+cannot be activated again. Only the `OWNER` realm role can use these routes;
+all errors follow the shared DEC-37 format.
 
-Create and update requests use the following shape:
+## Configuration
 
-```json
-{
-  "commercialName": "Veci Market",
-  "city": "Bogotá",
-  "neighborhood": "Chapinero",
-  "openingHours": [
-    {
-      "dayOfWeek": "MONDAY",
-      "opensAt": "09:00:00",
-      "closesAt": "17:00:00"
-    }
-  ],
-  "pickupEnabled": true
-}
-```
+Supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KEYCLOAK_ISSUER_URI`,
+`KEYCLOAK_JWK_SET_URI`, `CONFIG_SERVER_URL`, and `EUREKA_SERVER_URL` through
+the environment or Config Server. No endpoint or credential values are
+embedded in the production configuration.
 
-New stores start in `DRAFT`. Activation currently allows only `DRAFT` to transition to `ACTIVE`. Opening-hour intervals must have a positive duration and cannot overlap on the same day.
+Actuator exposes liveness and readiness probes; readiness includes the
+database health check.
 
-## Local profile
+## Verification
 
-Run with the `local` Spring profile and the local PostgreSQL database configured by the repository's local Compose stack. The profile listens on port `8082`; database credentials are read from `STORE_DB_USER` and `STORE_DB_PASSWORD`. Flyway creates the store and opening-hours tables at startup.
+Run `mvn -q verify` from this module. Integration tests require Docker and use
+PostgreSQL 16 and Keycloak 24.0.5 with the read-only realm export at
+`../../infra/keycloak/realm-export.json`.
+
+The first migration is
+`src/main/resources/db/migration/V1__create_stores.sql`.
+
+Security and error-response classes are temporarily repeated in this service
+until the shared policy from AM-13 is available; extracting them is tracked as
+technical debt.
