@@ -1,82 +1,69 @@
 # Identity and Tenant Service
 
-The service validates Keycloak access tokens and stores tenant and membership
-data locally. Keycloak remains the source of authentication and passwords.
-
-## Architecture
-
-- `domain`: tenant and membership models and invariants.
-- `application`: use cases, persistence ports, and the Keycloak administration
-  port.
-- `adapter/in/web`: `/api/v1` REST endpoints, authentication/authorization, and
-  HTTP error mapping.
-- `adapter/out/persistence`: JPA repositories and Flyway-managed PostgreSQL
-  schema.
-- `adapter/out/keycloak`: Keycloak Admin REST API integration used only when
-  provisioning an owner.
-
-The MVP supports one active tenant membership per Keycloak user. PostgreSQL
-enforces this with a partial unique index. `/api/v1/auth/me` reads the active
-membership from the local database; it does not call Keycloak.
-
-## Configuration
-
-Set these environment variables before starting the service; there are no
-secret defaults:
-
-| Variable | Purpose |
-| --- | --- |
-| `KEYCLOAK_ISSUER_URI` | Expected issuer and realm URL |
-| `KEYCLOAK_IDENTITY_CLIENT_SECRET` | `identity-tenant` service-account credential (`IDENTITY_CLIENT_SECRET` is accepted as a local-stack compatibility alias) |
-| `DB_URL` | PostgreSQL JDBC URL |
-| `DB_USERNAME` | PostgreSQL username |
-| `DB_PASSWORD` | PostgreSQL password |
-
-The `identity-tenant` service account must be granted the least-privilege
-Keycloak realm-management permissions required to create and delete users and
-assign realm roles. The checked-in realm export grants `query-users`,
-`view-users`, `manage-users`, and `view-realm` to this service account.
-`view-realm` is needed to look up the `OWNER` realm-role representation before
-assigning it. The account does not receive `realm-admin`. Owner creation sets
-the `tenant_id` attribute, assigns the `OWNER` realm role, and requires
-`UPDATE_PASSWORD`; sending the invitation link is pending SMTP delivery.
-
-The `local` profile uses port `8081` and a local PostgreSQL URL when `DB_URL`
-is not set. Its username and password accept the canonical `DB_USERNAME` and
-`DB_PASSWORD` variables, with `IDENTITY_DB_USER` and `IDENTITY_DB_PASSWORD`
-as compatibility names for the local Compose stack. Keycloak issuer and
-service-account secret remain required environment variables.
+The service validates Keycloak access tokens and creates tenants. Keycloak
+remains the identity provider and password store.
 
 ## API
 
-- `POST /api/v1/tenants`: requires `ADMIN_SAAS`.
-- `POST /api/v1/tenants/{tenantId}/owner-invitations`: requires `ADMIN_SAAS`.
-  The response notes that invitation delivery is pending SMTP.
-- `GET /api/v1/tenants/{tenantId}`: requires `ADMIN_SAAS` or a matching
-  `tenant_id` claim.
-- `GET /api/v1/auth/me`: returns the token subject, tenant, roles, and active
-  local membership.
+`POST /api/v1/tenants` accepts `name` (2-100 characters) and `ownerEmail`.
+It requires the `ADMIN_SAAS` realm role and rejects tokens with a `tenant_id`
+claim. The owner email is validated but is not used to create a membership or
+send an invitation; those operations belong to AM-34.
 
-Tokens must have the configured issuer, the `vengaveci-api` audience, and a
-non-empty `tenant_id` claim. Requests with invalid tokens receive `401`;
-authorization failures receive `403`. Identity does not implement login;
-clients authenticate directly with Keycloak.
+Tenant names are trimmed and compared case-insensitively. A successful request
+stores the tenant and its `CREATE_TENANT` audit row in the same transaction.
+Rejected requests also create one audit row. Audit rows contain only the actor,
+operation, target, justification, correlation ID, and timestamp.
+
+Errors use the DEC-37 fields `code`, `message`, `details`, `correlationId`, and
+`timestamp`. Authentication requires the `vengaveci` realm issuer, its JWKS,
+and the `vengaveci-api` audience.
+
+## Configuration
+
+Provide configuration by environment variable or the Config Server; no
+credential or service URL is stored in this module.
+
+| Variable | Purpose |
+| --- | --- |
+| `KEYCLOAK_ISSUER_URI` | Issuer URI for realm `vengaveci` |
+| `KEYCLOAK_JWK_SET_URI` | Realm JWKS URI |
+| `KEYCLOAK_ADMIN_CLIENT_ID` | Confidential service-account client identifier |
+| `KEYCLOAK_ADMIN_CLIENT_SECRET` | Client-credentials secret for the Keycloak admin client |
+| `KEYCLOAK_SERVER_BASE_URI` | Optional internal Keycloak base URI for administrative calls |
+| `DB_URL` | PostgreSQL JDBC URL |
+| `DB_USERNAME` | Service database role |
+| `DB_PASSWORD` | Service database credential |
+| `DB_MIGRATION_USERNAME` | Separate database role that owns and migrates the schema |
+| `DB_MIGRATION_PASSWORD` | Migration database credential |
+| `CONFIG_SERVER_URL` | Spring Cloud Config Server URI |
+| `EUREKA_SERVER_URL` | Eureka service URL |
+
+The migration role and service role must be distinct. The service role must not
+own `platform_audit`; migration `V1` grants it only `SELECT` and `INSERT` on
+that table. The migration also grants the service role the schema and tenant
+permissions required by this service.
+
+The Keycloak admin client is reusable by AM-34 through
+`KeycloakAdminAdapter.getAccessToken()`. Tenant creation does not call Keycloak.
+
+## Health
+
+Actuator exposes `/actuator/health/liveness` and
+`/actuator/health/readiness`. Readiness includes the database health check;
+liveness does not.
 
 ## Verification
 
-Run module tests from the repository root:
+Run from this module:
 
 ```powershell
-mvn -q -pl services/identity-tenant -am verify
+mvn -q verify
 ```
 
-The PostgreSQL integration test uses Testcontainers and requires Docker.
+Integration tests use Testcontainers with PostgreSQL and Keycloak 24.0.5. The
+Keycloak realm is imported from `../../infra/keycloak/realm-export.json`; the
+export is read-only and contains no client secret. Docker must be available.
 
-## Migration rollback
-
-Flyway migration `V1` is additive. Rolling the application back can leave the
-new tables in place; the previous application version does not use them. For a
-shared database, restore a pre-migration backup if the schema itself must be
-reverted. On a disposable database only, stop the service and drop
-`memberships` before `tenants`, then recreate the database so Flyway can apply
-`V1` again. Do not remove Flyway history manually on a shared database.
+The initial Flyway migration is
+`src/main/resources/db/migration/V1__create_tenant_and_audit.sql`.

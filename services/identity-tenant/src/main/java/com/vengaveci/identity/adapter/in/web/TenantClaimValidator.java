@@ -13,11 +13,14 @@ public class TenantClaimValidator implements OAuth2TokenValidator<Jwt> {
 
 	private static final OAuth2Error MISSING_TENANT_ID = new OAuth2Error(
 			OAuth2ErrorCodes.INVALID_TOKEN,
-			"Required tenant claim is missing or invalid",
+			"Tenant claim is invalid",
 			null);
 
 	@Override
 	public OAuth2TokenValidatorResult validate(Jwt token) {
+		if (!token.getClaims().containsKey("tenant_id")) {
+			return OAuth2TokenValidatorResult.success();
+		}
 		String tenantId = token.getClaimAsString("tenant_id");
 		if (!StringUtils.hasText(tenantId)) {
 			return OAuth2TokenValidatorResult.failure(MISSING_TENANT_ID);
@@ -29,4 +32,5 @@ public class TenantClaimValidator implements OAuth2TokenValidator<Jwt> {
 			return OAuth2TokenValidatorResult.failure(MISSING_TENANT_ID);
 		}
 	}
+
 }

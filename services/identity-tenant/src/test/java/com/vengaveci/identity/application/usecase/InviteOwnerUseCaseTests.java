@@ -97,6 +97,11 @@ class InviteOwnerUseCaseTests {
 			}
 
 			@Override
+			public boolean insertIfNameAvailable(Tenant value) {
+				return true;
+			}
+
+			@Override
 			public Optional<Tenant> findById(UUID tenantId) {
 				return tenant.id().equals(tenantId) ? Optional.of(tenant) : Optional.empty();
 			}
@@ -108,6 +113,11 @@ class InviteOwnerUseCaseTests {
 			@Override
 			public Tenant save(Tenant tenant) {
 				return tenant;
+			}
+
+			@Override
+			public boolean insertIfNameAvailable(Tenant tenant) {
+				return true;
 			}
 
 			@Override

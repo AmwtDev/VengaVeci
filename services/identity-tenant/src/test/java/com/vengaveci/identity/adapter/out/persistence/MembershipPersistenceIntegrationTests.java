@@ -25,7 +25,7 @@ import com.vengaveci.identity.domain.MembershipStatus;
 
 @DataJpaTest
 @AutoConfigureTestDatabase(replace = AutoConfigureTestDatabase.Replace.NONE)
-@Testcontainers
+@Testcontainers(disabledWithoutDocker = true)
 class MembershipPersistenceIntegrationTests {
 
 	@Container
@@ -37,6 +37,14 @@ class MembershipPersistenceIntegrationTests {
 		registry.add("spring.datasource.url", POSTGRES::getJdbcUrl);
 		registry.add("spring.datasource.username", POSTGRES::getUsername);
 		registry.add("spring.datasource.password", POSTGRES::getPassword);
+		registry.add("spring.flyway.user", POSTGRES::getUsername);
+		registry.add("spring.flyway.password", POSTGRES::getPassword);
+		registry.add("spring.flyway.placeholders.service_db_user", POSTGRES::getUsername);
+		registry.add("CONFIG_SERVER_URL", () -> "");
+		registry.add("EUREKA_SERVER_URL", () -> "");
+		registry.add("spring.cloud.config.enabled", () -> false);
+		registry.add("spring.cloud.discovery.enabled", () -> false);
+		registry.add("eureka.client.enabled", () -> false);
 		registry.add("spring.flyway.enabled", () -> true);
 		registry.add("spring.jpa.hibernate.ddl-auto", () -> "validate");
 	}
@@ -52,9 +60,9 @@ class MembershipPersistenceIntegrationTests {
 	void flywayCreatesTablesAndAllowsOnlyOneActiveMembershipPerUser() {
 		UUID firstTenantId = UUID.randomUUID();
 		UUID secondTenantId = UUID.randomUUID();
-		jdbcTemplate.update("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (?, ?, ?, now(), now())",
+		jdbcTemplate.update("INSERT INTO tenant (id, name, status, created_at) VALUES (?, ?, ?, now())",
 				firstTenantId, "First tenant", "ACTIVE");
-		jdbcTemplate.update("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (?, ?, ?, now(), now())",
+		jdbcTemplate.update("INSERT INTO tenant (id, name, status, created_at) VALUES (?, ?, ?, now())",
 				secondTenantId, "Second tenant", "ACTIVE");
 
 		insertMembership("user-1", firstTenantId, "ACTIVE");
@@ -69,9 +77,9 @@ class MembershipPersistenceIntegrationTests {
 	void activeMembershipLookupIsScopedToTheRequestedTenant() {
 		UUID firstTenantId = UUID.randomUUID();
 		UUID secondTenantId = UUID.randomUUID();
-		jdbcTemplate.update("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (?, ?, ?, now(), now())",
+		jdbcTemplate.update("INSERT INTO tenant (id, name, status, created_at) VALUES (?, ?, ?, now())",
 				firstTenantId, "First tenant", "ACTIVE");
-		jdbcTemplate.update("INSERT INTO tenants (id, name, status, created_at, updated_at) VALUES (?, ?, ?, now(), now())",
+		jdbcTemplate.update("INSERT INTO tenant (id, name, status, created_at) VALUES (?, ?, ?, now())",
 				secondTenantId, "Second tenant", "ACTIVE");
 		insertMembership("user-2", firstTenantId, "ACTIVE");
 

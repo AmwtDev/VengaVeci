@@ -1,17 +1,13 @@
 package com.vengaveci.identity;
 
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
-import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-
-import java.util.UUID;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -22,18 +18,28 @@ import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import com.vengaveci.identity.adapter.in.web.ApiErrorResponseWriter;
+import com.vengaveci.identity.adapter.in.web.ApiExceptionHandler;
 import com.vengaveci.identity.adapter.in.web.IdentityTenantController;
 import com.vengaveci.identity.adapter.in.web.TenantAccess;
-import com.vengaveci.identity.application.exception.OwnerProvisioningException;
-import com.vengaveci.identity.application.port.out.KeycloakAdminPort.OwnerIdentity;
 import com.vengaveci.identity.application.usecase.CreateTenantUseCase;
-import com.vengaveci.identity.application.usecase.GetCurrentIdentityUseCase;
-import com.vengaveci.identity.application.usecase.GetTenantUseCase;
-import com.vengaveci.identity.application.usecase.InviteOwnerUseCase;
+import com.vengaveci.identity.application.usecase.RecordRejectedTenantAttemptUseCase;
 import com.vengaveci.identity.domain.Tenant;
 
-@WebMvcTest(IdentityTenantController.class)
-@Import({IdentitySecurityConfiguration.class, TenantAccess.class})
+@WebMvcTest(
+		value = IdentityTenantController.class,
+		properties = {
+				"spring.cloud.config.enabled=false",
+				"spring.cloud.discovery.enabled=false",
+				"eureka.client.enabled=false",
+				"CONFIG_SERVER_URL="
+		})
+@Import({
+		IdentitySecurityConfiguration.class,
+		TenantAccess.class,
+		ApiErrorResponseWriter.class,
+		ApiExceptionHandler.class
+})
 class IdentityTenantSecurityTests {
 
 	@Autowired
@@ -46,77 +52,81 @@ class IdentityTenantSecurityTests {
 	private CreateTenantUseCase createTenant;
 
 	@MockitoBean
-	private InviteOwnerUseCase inviteOwner;
-
-	@MockitoBean
-	private GetTenantUseCase getTenant;
-
-	@MockitoBean
-	private GetCurrentIdentityUseCase getCurrentIdentity;
+	private RecordRejectedTenantAttemptUseCase recordRejectedAttempt;
 
 	@Test
-	void rejectsRequestsWithoutBearerAuthentication() throws Exception {
-		mockMvc.perform(get("/api/v1/auth/me"))
-				.andExpect(status().isUnauthorized());
-	}
+	void createsTenantForAdminSaasWithoutTenantClaim() throws Exception {
+		Tenant tenant = Tenant.create("Tienda Centro");
+		when(createTenant.execute("Tienda Centro", "admin-subject", "corr-admin"))
+				.thenReturn(new CreateTenantUseCase.Result(tenant, true));
 
-	@Test
-	void forbidsTenantCreationWithoutAdminSaasRole() throws Exception {
 		mockMvc.perform(post("/api/v1/tenants")
-						.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_OWNER")))
+						.with(jwt()
+								.jwt(token -> token.subject("admin-subject"))
+								.authorities(new SimpleGrantedAuthority("ROLE_ADMIN_SAAS")))
+						.header("X-Correlation-Id", "corr-admin")
 						.contentType("application/json")
-						.content("{\"name\":\"New tenant\"}"))
-				.andExpect(status().isForbidden());
+						.content("""
+								{"name":"Tienda Centro","ownerEmail":"owner@example.com"}
+								"""))
+				.andExpect(status().isCreated())
+				.andExpect(jsonPath("$.tenantId").value(tenant.id().toString()))
+				.andExpect(jsonPath("$.name").value("Tienda Centro"))
+				.andExpect(jsonPath("$.status").value("ACTIVE"))
+				.andExpect(jsonPath("$.id").doesNotExist());
+
+		verify(createTenant).execute("Tienda Centro", "admin-subject", "corr-admin");
 	}
 
 	@Test
-	void forbidsCrossTenantReadsBeforeLookingUpTenant() throws Exception {
-		UUID tokenTenant = UUID.randomUUID();
-		UUID requestedTenant = UUID.randomUUID();
+	void returnsSharedUnauthorizedResponseWithoutToken() throws Exception {
+		mockMvc.perform(post("/api/v1/tenants")
+						.contentType("application/json")
+						.content("""
+								{"name":"Tienda Centro","ownerEmail":"owner@example.com"}
+								"""))
+				.andExpect(status().isUnauthorized())
+				.andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+				.andExpect(jsonPath("$.message").value("Authentication is required."))
+				.andExpect(jsonPath("$.details").isArray())
+				.andExpect(jsonPath("$.correlationId").isNotEmpty())
+				.andExpect(jsonPath("$.timestamp").isNotEmpty());
 
-		mockMvc.perform(get("/api/v1/tenants/{tenantId}", requestedTenant)
-						.with(jwt().jwt(jwt -> jwt.claim("tenant_id", tokenTenant.toString()))))
-				.andExpect(status().isForbidden());
-
-		verify(getTenant, never()).execute(eq(requestedTenant));
+		verify(recordRejectedAttempt).execute(eq("anonymous"), anyString());
 	}
 
 	@Test
-	void allowsTenantMemberToReadItsOwnTenant() throws Exception {
-		UUID tenantId = UUID.randomUUID();
-		when(getTenant.execute(tenantId)).thenReturn(Tenant.create("Tenant One"));
+	void forbidsOwnerAndRecordsRejectedAttempt() throws Exception {
+		mockMvc.perform(post("/api/v1/tenants")
+						.with(jwt()
+								.authorities(new SimpleGrantedAuthority("ROLE_OWNER")))
+						.header("X-Correlation-Id", "corr-owner")
+						.contentType("application/json")
+						.content("""
+								{"name":"Tienda Centro","ownerEmail":"owner@example.com"}
+								"""))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"))
+				.andExpect(jsonPath("$.details").isArray())
+				.andExpect(jsonPath("$.correlationId").value("corr-owner"));
 
-		mockMvc.perform(get("/api/v1/tenants/{tenantId}", tenantId)
-						.with(jwt().jwt(jwt -> jwt.claim("tenant_id", tenantId.toString()))))
-				.andExpect(status().isOk());
-
-		verify(getTenant).execute(tenantId);
+		verify(recordRejectedAttempt).execute(anyString(), eq("corr-owner"));
 	}
 
 	@Test
-	void allowsAdminSaasToReadAnyTenant() throws Exception {
-		UUID tenantId = UUID.randomUUID();
-		when(getTenant.execute(tenantId)).thenReturn(Tenant.create("Tenant One"));
-
-		mockMvc.perform(get("/api/v1/tenants/{tenantId}", tenantId)
-						.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN_SAAS"))
-								.jwt(jwt -> jwt.claim("tenant_id", UUID.randomUUID().toString()))))
-				.andExpect(status().isOk());
-
-		verify(getTenant).execute(tenantId);
-	}
-
-	@Test
-	void hidesWhetherOwnerAccountAlreadyExistsWhenKeycloakRejectsProvisioning() throws Exception {
-		UUID tenantId = UUID.randomUUID();
-		when(inviteOwner.execute(eq(tenantId), any(OwnerIdentity.class)))
-				.thenThrow(new OwnerProvisioningException());
-
-		mockMvc.perform(post("/api/v1/tenants/{tenantId}/owner-invitations", tenantId)
+	void reportsNameFieldForOneCharacterValidationError() throws Exception {
+		mockMvc.perform(post("/api/v1/tenants")
 						.with(jwt().authorities(new SimpleGrantedAuthority("ROLE_ADMIN_SAAS")))
+						.header("X-Correlation-Id", "corr-invalid")
 						.contentType("application/json")
-						.content("{\"email\":\"owner@example.test\",\"firstName\":\"Owner\",\"lastName\":\"One\"}"))
-				.andExpect(status().isBadGateway())
-				.andExpect(jsonPath("$.message").value("Owner provisioning could not be completed."));
+						.content("""
+								{"name":"A","ownerEmail":"owner@example.com"}
+								"""))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.code").value("VALIDATION_ERROR"))
+				.andExpect(jsonPath("$.details[0]").value("name"))
+				.andExpect(jsonPath("$.correlationId").value("corr-invalid"));
+
+		verify(recordRejectedAttempt).execute(anyString(), eq("corr-invalid"));
 	}
 }
