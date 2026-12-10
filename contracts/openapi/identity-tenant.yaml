@@ -1,0 +1,779 @@
+openapi: 3.0.3
+info:
+  title: VengaVeci Identity and Tenants API
+  version: 1.0.0
+  description: Sprint 1 Identity and Tenants operations defined by DEC-37.
+servers:
+  - url: /
+tags:
+  - name: Identity and Tenants
+paths:
+  /api/v1/tenants:
+    post:
+      tags:
+        - Identity and Tenants
+      operationId: createTenant
+      summary: Create a tenant
+      description: Creates a tenant for an ADMIN_SAAS caller without a tenant_id claim.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateTenantRequest'
+            examples:
+              createTenant:
+                value:
+                  name: Tienda Centro
+                  ownerEmail: owner@example.com
+      responses:
+        '201':
+          description: Tenant created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Tenant'
+              examples:
+                created:
+                  value:
+                    tenantId: tnt-8f3c1b27
+                    name: Tienda Centro
+                    status: ACTIVE
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: A tenant with this name already exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                tenantNameAlreadyExists:
+                  value:
+                    code: TENANT_NAME_ALREADY_EXISTS
+                    message: A tenant with this name already exists.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+  /api/v1/tenants/{tenantId}/invitations:
+    post:
+      tags:
+        - Identity and Tenants
+      operationId: createInvitation
+      summary: Create an invitation
+      description: >-
+        Pending instructor approval. An OWNER may invite a CASHIER in their
+        tenant; ADMIN_SAAS may perform the platform operation.
+      x-status: pending-instructor-approval
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/TenantId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateInvitationRequest'
+            examples:
+              createCashierInvitation:
+                value:
+                  email: cashier@example.com
+                  role: CASHIER
+      responses:
+        '201':
+          description: Invitation created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Invitation'
+              examples:
+                created:
+                  value:
+                    invitationId: inv-6bde3a20
+                    email: cashier@example.com
+                    role: CASHIER
+                    status: PENDING
+                    expiresAt: '2026-12-17T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The user already has a membership or a pending invitation exists.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                userAlreadyHasMembership:
+                  value:
+                    code: USER_ALREADY_HAS_MEMBERSHIP
+                    message: The user already belongs to a tenant.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+                invitationAlreadyPending:
+                  value:
+                    code: INVITATION_ALREADY_PENDING
+                    message: A pending invitation already exists for this email and tenant.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+    get:
+      tags:
+        - Identity and Tenants
+      operationId: listInvitations
+      summary: List tenant invitations
+      description: >-
+        Pending instructor approval. Lists invitations for the tenant with
+        optional status filtering and cursor pagination.
+      x-status: pending-instructor-approval
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/InvitationStatus'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Invitations for the tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationPage'
+              examples:
+                firstPage:
+                  value:
+                    items:
+                      - invitationId: inv-6bde3a20
+                        email: cashier@example.com
+                        role: CASHIER
+                        status: PENDING
+                        expiresAt: '2026-12-17T12:00:00Z'
+                    nextCursor: cursor-456
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/tenants/{tenantId}/invitations/{invitationId}/revocation:
+    post:
+      tags:
+        - Identity and Tenants
+      operationId: revokeInvitation
+      summary: Revoke a pending invitation
+      description: >-
+        Pending instructor approval. An OWNER may revoke a CASHIER invitation
+        in their tenant; ADMIN_SAAS may perform the platform operation.
+      x-status: pending-instructor-approval
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/InvitationId'
+      responses:
+        '200':
+          description: Invitation revoked.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationRevocation'
+              examples:
+                revoked:
+                  value:
+                    invitationId: inv-6bde3a20
+                    status: REVOKED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The invitation is not pending.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invitationNotPending:
+                  value:
+                    code: INVITATION_NOT_PENDING
+                    message: The invitation is not pending.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+  /api/v1/invitations/accept:
+    post:
+      tags:
+        - Identity and Tenants
+      operationId: acceptInvitation
+      summary: Accept an invitation
+      description: >-
+        Pending instructor approval. Accepts an invitation with its single-use
+        token; the token is accepted only in the request body and never returned.
+      x-status: pending-instructor-approval
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AcceptInvitationRequest'
+            examples:
+              accept:
+                value:
+                  token: single-use-invitation-token
+      responses:
+        '200':
+          description: Invitation accepted and membership created.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AcceptedInvitation'
+              examples:
+                accepted:
+                  value:
+                    membershipId: mem-a9166d24
+                    tenantId: tnt-8f3c1b27
+                    role: CASHIER
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The invitation was already used or the user already has a membership.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invitationAlreadyUsed:
+                  value:
+                    code: INVITATION_ALREADY_USED
+                    message: The invitation token was already used.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+                userAlreadyHasMembership:
+                  value:
+                    code: USER_ALREADY_HAS_MEMBERSHIP
+                    message: The user already belongs to a tenant.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+        '410':
+          description: The invitation token has expired.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                invitationExpired:
+                  value:
+                    code: INVITATION_EXPIRED
+                    message: The invitation has expired.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+  /api/v1/tenants/{tenantId}/memberships:
+    get:
+      tags:
+        - Identity and Tenants
+      operationId: listMemberships
+      summary: List tenant memberships
+      description: >-
+        Pending instructor approval. Lists memberships for the tenant with
+        optional status filtering and cursor pagination.
+      x-status: pending-instructor-approval
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/MembershipStatus'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Memberships for the tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipPage'
+              examples:
+                firstPage:
+                  value:
+                    items:
+                      - membershipId: mem-a9166d24
+                        userId: usr-3a4b8c17
+                        role: CASHIER
+                        status: ACTIVE
+                        createdAt: '2026-12-10T12:00:00Z'
+                    nextCursor: cursor-456
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/tenants/{tenantId}/memberships/{membershipId}/deactivation:
+    post:
+      tags:
+        - Identity and Tenants
+      operationId: deactivateMembership
+      summary: Deactivate a tenant membership
+      description: >-
+        Pending instructor approval. An OWNER may deactivate CASHIER
+        memberships; ADMIN_SAAS must provide a justification.
+      x-status: pending-instructor-approval
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/TenantId'
+        - $ref: '#/components/parameters/MembershipId'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeactivateMembershipRequest'
+            examples:
+              ownerDeactivation:
+                value:
+                  justification: Owner requested cashier deactivation.
+      responses:
+        '200':
+          description: Membership deactivated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MembershipDeactivation'
+              examples:
+                deactivated:
+                  value:
+                    membershipId: mem-a9166d24
+                    status: INACTIVE
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: The caller cannot be deactivated or is the last active owner.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                cannotDeactivateSelf:
+                  value:
+                    code: CANNOT_DEACTIVATE_SELF
+                    message: A user cannot deactivate their own membership.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+                lastActiveOwner:
+                  value:
+                    code: LAST_ACTIVE_OWNER
+                    message: The last active owner cannot be deactivated.
+                    details: []
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-10T12:00:00Z'
+  /api/v1/me:
+    get:
+      tags:
+        - Identity and Tenants
+      operationId: getCurrentUser
+      summary: Get the current user's identity
+      description: >-
+        Pending instructor approval. Returns the authenticated user's roles
+        and membership state.
+      x-status: pending-instructor-approval
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Current user identity and membership.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CurrentUser'
+              examples:
+                activeMembership:
+                  value:
+                    userId: usr-3a4b8c17
+                    roles:
+                      - OWNER
+                    tenantId: tnt-8f3c1b27
+                    tenantName: Tienda Centro
+                    membershipStatus: ACTIVE
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >-
+        Correlation identifier. The API gateway generates one when this header
+        is absent.
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: corr-91da52f1
+    TenantId:
+      name: tenantId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: tnt-8f3c1b27
+    InvitationId:
+      name: invitationId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: inv-6bde3a20
+    MembershipId:
+      name: membershipId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: mem-a9166d24
+    InvitationStatus:
+      name: status
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/StatusFilter'
+      example: PENDING
+    MembershipStatus:
+      name: status
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/StatusFilter'
+      example: ACTIVE
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: cursor-123
+  responses:
+    ValidationError:
+      description: The request does not match its schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationError:
+              value:
+                code: VALIDATION_ERROR
+                message: The request does not match its schema.
+                details:
+                  - name
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+    Unauthorized:
+      description: The token is missing, expired, or has the wrong audience.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value:
+                code: UNAUTHORIZED
+                message: Authentication is required.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+    Forbidden:
+      description: The caller's role or tenant does not allow the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            forbidden:
+              value:
+                code: FORBIDDEN
+                message: The caller is not allowed to perform this operation.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+    NotFound:
+      description: The resource does not exist or the caller may not know it exists.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notFound:
+              value:
+                code: NOT_FOUND
+                message: The resource was not found.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+  schemas:
+    Identifier:
+      type: string
+    Timestamp:
+      type: string
+      format: date-time
+    Email:
+      type: string
+      format: email
+    StatusFilter:
+      type: string
+    InvitationRole:
+      type: string
+      enum:
+        - OWNER
+        - CASHIER
+    InvitationStatus:
+      type: string
+      enum:
+        - PENDING
+        - REVOKED
+    TenantStatus:
+      type: string
+      enum:
+        - ACTIVE
+    MembershipStatus:
+      type: string
+      enum:
+        - INACTIVE
+    InvitationRevocationStatus:
+      type: string
+      enum:
+        - REVOKED
+    CreateTenantRequest:
+      type: object
+      required:
+        - name
+        - ownerEmail
+      properties:
+        name:
+          type: string
+          minLength: 2
+          maxLength: 100
+        ownerEmail:
+          $ref: '#/components/schemas/Email'
+    Tenant:
+      type: object
+      required:
+        - tenantId
+        - name
+        - status
+      properties:
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        name:
+          type: string
+        status:
+          $ref: '#/components/schemas/TenantStatus'
+    CreateInvitationRequest:
+      type: object
+      required:
+        - email
+        - role
+      properties:
+        email:
+          $ref: '#/components/schemas/Email'
+        role:
+          $ref: '#/components/schemas/InvitationRole'
+    Invitation:
+      type: object
+      required:
+        - invitationId
+        - email
+        - role
+        - status
+        - expiresAt
+      properties:
+        invitationId:
+          $ref: '#/components/schemas/Identifier'
+        email:
+          $ref: '#/components/schemas/Email'
+        role:
+          $ref: '#/components/schemas/InvitationRole'
+        status:
+          $ref: '#/components/schemas/InvitationStatus'
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    InvitationPage:
+      type: object
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Invitation'
+        nextCursor:
+          type: string
+          nullable: true
+    InvitationRevocation:
+      type: object
+      required:
+        - invitationId
+        - status
+      properties:
+        invitationId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          $ref: '#/components/schemas/InvitationRevocationStatus'
+    AcceptInvitationRequest:
+      type: object
+      required:
+        - token
+      properties:
+        token:
+          type: string
+    AcceptedInvitation:
+      type: object
+      required:
+        - membershipId
+        - tenantId
+        - role
+      properties:
+        membershipId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        role:
+          type: string
+    Membership:
+      type: object
+      required:
+        - membershipId
+        - userId
+        - role
+        - status
+        - createdAt
+      properties:
+        membershipId:
+          $ref: '#/components/schemas/Identifier'
+        userId:
+          $ref: '#/components/schemas/Identifier'
+        role:
+          type: string
+        status:
+          type: string
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+    MembershipPage:
+      type: object
+      required:
+        - items
+        - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Membership'
+        nextCursor:
+          type: string
+          nullable: true
+    DeactivateMembershipRequest:
+      type: object
+      properties:
+        justification:
+          type: string
+          description: Required only when the caller is ADMIN_SAAS.
+    MembershipDeactivation:
+      type: object
+      required:
+        - membershipId
+        - status
+      properties:
+        membershipId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          $ref: '#/components/schemas/MembershipStatus'
+    CurrentUser:
+      type: object
+      required:
+        - userId
+        - roles
+        - tenantId
+        - tenantName
+        - membershipStatus
+      properties:
+        userId:
+          $ref: '#/components/schemas/Identifier'
+        roles:
+          type: array
+          items:
+            type: string
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        tenantName:
+          type: string
+        membershipStatus:
+          type: string
+          enum:
+            - ACTIVE
+            - INACTIVE
+          nullable: true
+    Error:
+      type: object
+      required:
+        - code
+        - message
+        - details
+        - correlationId
+        - timestamp
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        correlationId:
+          $ref: '#/components/schemas/Identifier'
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'
