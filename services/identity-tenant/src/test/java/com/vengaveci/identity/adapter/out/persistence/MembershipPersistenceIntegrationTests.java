@@ -61,9 +61,9 @@ class MembershipPersistenceIntegrationTests {
 		UUID firstTenantId = UUID.randomUUID();
 		UUID secondTenantId = UUID.randomUUID();
 		jdbcTemplate.update("INSERT INTO tenant (id, name, status, created_at) VALUES (?, ?, ?, now())",
-				firstTenantId, "First tenant", "ACTIVE");
+				firstTenantId, "First tenant " + firstTenantId, "ACTIVE");
 		jdbcTemplate.update("INSERT INTO tenant (id, name, status, created_at) VALUES (?, ?, ?, now())",
-				secondTenantId, "Second tenant", "ACTIVE");
+				secondTenantId, "Second tenant " + secondTenantId, "ACTIVE");
 
 		insertMembership("user-1", firstTenantId, "ACTIVE");
 		assertThrows(DataIntegrityViolationException.class,
@@ -78,9 +78,9 @@ class MembershipPersistenceIntegrationTests {
 		UUID firstTenantId = UUID.randomUUID();
 		UUID secondTenantId = UUID.randomUUID();
 		jdbcTemplate.update("INSERT INTO tenant (id, name, status, created_at) VALUES (?, ?, ?, now())",
-				firstTenantId, "First tenant", "ACTIVE");
+				firstTenantId, "First tenant " + firstTenantId, "ACTIVE");
 		jdbcTemplate.update("INSERT INTO tenant (id, name, status, created_at) VALUES (?, ?, ?, now())",
-				secondTenantId, "Second tenant", "ACTIVE");
+				secondTenantId, "Second tenant " + secondTenantId, "ACTIVE");
 		insertMembership("user-2", firstTenantId, "ACTIVE");
 
 		assertTrue(membershipRepository.findFirstByUserIdAndTenantIdAndStatus(

@@ -436,7 +436,11 @@ class IdentityTenantIntegrationTests {
 		Map<String, Object> user = new java.util.LinkedHashMap<>();
 		user.put("username", username);
 		user.put("email", username + "@example.test");
+		user.put("emailVerified", true);
 		user.put("enabled", true);
+		user.put("firstName", "Integration");
+		user.put("lastName", "Test");
+		user.put("requiredActions", List.of());
 		user.put("credentials", List.of(Map.of(
 				"type", "password",
 				"value", password,
