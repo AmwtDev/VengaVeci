@@ -26,23 +26,28 @@ import com.vengaveci.identity.application.port.out.KeycloakAdminPort.OwnerIdenti
 @Component
 public class KeycloakAdminAdapter implements KeycloakAdminPort {
 
-	private static final String CLIENT_ID = "identity-tenant";
 	private static final String OWNER_ROLE = "OWNER";
 
 	private final RestClient restClient;
 	private final URI tokenEndpoint;
 	private final URI adminRealmEndpoint;
+	private final String clientId;
 	private final String clientSecret;
 
-	public KeycloakAdminAdapter(RestClient.Builder restClientBuilder, String issuerUri, String clientSecret) {
-		this(restClientBuilder, issuerUri, clientSecret, "");
+	public KeycloakAdminAdapter(
+			RestClient.Builder restClientBuilder,
+			String issuerUri,
+			String clientId,
+			String clientSecret) {
+		this(restClientBuilder, issuerUri, clientId, clientSecret, "");
 	}
 
 	@Autowired
 	public KeycloakAdminAdapter(
 			RestClient.Builder restClientBuilder,
 			@Value("${KEYCLOAK_ISSUER_URI}") String issuerUri,
-			@Value("${KEYCLOAK_IDENTITY_CLIENT_SECRET:${IDENTITY_CLIENT_SECRET}}") String clientSecret,
+			@Value("${KEYCLOAK_ADMIN_CLIENT_ID}") String clientId,
+			@Value("${KEYCLOAK_ADMIN_CLIENT_SECRET}") String clientSecret,
 			@Value("${KEYCLOAK_SERVER_BASE_URI:}") String serverBaseUri) {
 		this.restClient = restClientBuilder.build();
 		URI issuer = URI.create(issuerUri.replaceAll("/+$", ""));
@@ -55,12 +60,13 @@ public class KeycloakAdminAdapter implements KeycloakAdminPort {
 		String realmPath = issuer.getRawPath();
 		this.tokenEndpoint = URI.create(internalOrigin + realmPath + "/protocol/openid-connect/token");
 		this.adminRealmEndpoint = URI.create(internalOrigin + "/admin" + realmPath);
+		this.clientId = clientId;
 		this.clientSecret = clientSecret;
 	}
 
 	@Override
 	public String createOwner(OwnerIdentity owner, UUID tenantId) {
-		String accessToken = accessToken();
+		String accessToken = getAccessToken();
 		URI userUri = adminRealmEndpoint.resolve(adminRealmEndpoint.getPath() + "/users");
 		UserRepresentation newUser = new UserRepresentation(
 				owner.email(),
@@ -130,13 +136,13 @@ public class KeycloakAdminAdapter implements KeycloakAdminPort {
 
 	@Override
 	public void deleteUser(String userId) {
-		deleteUser(accessToken(), userId);
+		deleteUser(getAccessToken(), userId);
 	}
 
-	private String accessToken() {
+	public String getAccessToken() {
 		MultiValueMap<String, String> form = new LinkedMultiValueMap<>();
 		form.add("grant_type", "client_credentials");
-		form.add("client_id", CLIENT_ID);
+		form.add("client_id", clientId);
 		form.add("client_secret", clientSecret);
 		try {
 			TokenResponse response = restClient.post()

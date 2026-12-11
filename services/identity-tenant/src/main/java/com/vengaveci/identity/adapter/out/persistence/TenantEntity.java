@@ -14,13 +14,13 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 @Entity
-@Table(name = "tenants")
+@Table(name = "tenant")
 public class TenantEntity {
 
 	@Id
 	private UUID id;
 
-	@Column(nullable = false, length = 120)
+	@Column(nullable = false, length = 100)
 	private String name;
 
 	@Enumerated(EnumType.STRING)
@@ -30,9 +30,6 @@ public class TenantEntity {
 	@Column(name = "created_at", nullable = false)
 	private Instant createdAt;
 
-	@Column(name = "updated_at", nullable = false)
-	private Instant updatedAt;
-
 	protected TenantEntity() {
 	}
 
@@ -41,11 +38,10 @@ public class TenantEntity {
 		this.name = tenant.name();
 		this.status = tenant.status();
 		this.createdAt = tenant.createdAt();
-		this.updatedAt = tenant.updatedAt();
 	}
 
 	Tenant toDomain() {
-		return new Tenant(id, name, status, createdAt, updatedAt);
+		return new Tenant(id, name, status, createdAt);
 	}
 
 	public UUID getId() {

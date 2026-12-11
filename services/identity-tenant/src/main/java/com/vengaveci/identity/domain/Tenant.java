@@ -7,22 +7,16 @@ public record Tenant(
 		UUID id,
 		String name,
 		TenantStatus status,
-		Instant createdAt,
-		Instant updatedAt) {
+		Instant createdAt) {
 
 	public Tenant {
-		if (id == null || name == null || name.isBlank() || status == null
-				|| createdAt == null || updatedAt == null) {
+		if (id == null || name == null || status == null || createdAt == null) {
 			throw new IllegalArgumentException("Tenant fields are required.");
 		}
-		name = name.trim();
-		if (name.length() > 120) {
-			throw new IllegalArgumentException("Tenant name cannot exceed 120 characters.");
-		}
+		name = new TenantName(name).value();
 	}
 
 	public static Tenant create(String name) {
-		Instant now = Instant.now();
-		return new Tenant(UUID.randomUUID(), name, TenantStatus.ACTIVE, now, now);
+		return new Tenant(UUID.randomUUID(), name, TenantStatus.ACTIVE, Instant.now());
 	}
 }

@@ -9,5 +9,7 @@ public interface TenantRepository {
 
 	Tenant save(Tenant tenant);
 
+	boolean insertIfNameAvailable(Tenant tenant);
+
 	Optional<Tenant> findById(UUID tenantId);
 }
