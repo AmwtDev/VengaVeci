@@ -9,6 +9,9 @@
   "scripts": {
     "build": "turbo run build",
     "test": "turbo run test",
+    "test:python": "python -m unittest discover -s automation -p 'test_*.py' -v",
+    "test:e2e": "npm run test:e2e --workspace apps/web",
+    "test:load": "npm run test:load --workspace apps/web",
     "lint": "turbo run lint"
   },
   "devDependencies": {
