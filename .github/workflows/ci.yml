@@ -86,5 +86,5 @@ jobs:
           STORE_DB_PASSWORD: ci-only-placeholder
           IDENTITY_CLIENT_SECRET: ci-only-placeholder
         run: |
-          docker compose -f docker-compose.local.yml --profile microservices config --quiet
-          docker compose -f docker-compose.local.yml --profile microservices build identity-tenant store-config
+          docker compose -f compose.local.yml --profile microservices config --quiet
+          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config

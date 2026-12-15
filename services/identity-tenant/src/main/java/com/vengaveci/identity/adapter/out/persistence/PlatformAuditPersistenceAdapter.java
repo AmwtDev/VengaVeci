@@ -1,5 +1,7 @@
 package com.vengaveci.identity.adapter.out.persistence;
 
+import java.sql.Timestamp;
+
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
@@ -28,6 +30,6 @@ public class PlatformAuditPersistenceAdapter implements PlatformAuditRepository 
 				audit.targetId(),
 				audit.justification(),
 				audit.correlationId(),
-				audit.occurredAt());
+				Timestamp.from(audit.occurredAt()));
 	}
 }

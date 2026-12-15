@@ -1,5 +1,6 @@
 package com.vengaveci.identity.adapter.out.persistence;
 
+import java.sql.Timestamp;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -37,7 +38,7 @@ public class TenantPersistenceAdapter implements TenantRepository {
 				tenant.id(),
 				tenant.name(),
 				tenant.status().name(),
-				tenant.createdAt()) == 1;
+				Timestamp.from(tenant.createdAt())) == 1;
 	}
 
 	@Override

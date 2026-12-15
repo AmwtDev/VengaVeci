@@ -1,6 +1,6 @@
 services:
   keycloak:
-    image: quay.io/keycloak/keycloak:24.0.1
+    image: quay.io/keycloak/keycloak:24.0.5
     command: ["start-dev", "--import-realm"]
     environment:
       KEYCLOAK_ADMIN: ${KEYCLOAK_ADMIN:?Set KEYCLOAK_ADMIN in .env.local}
@@ -50,15 +50,21 @@ services:
       dockerfile: services/identity-tenant/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
       KEYCLOAK_SERVER_BASE_URI: http://keycloak:8080
-      KEYCLOAK_IDENTITY_CLIENT_SECRET: ${IDENTITY_CLIENT_SECRET:?Set IDENTITY_CLIENT_SECRET in .env.local}
+      KEYCLOAK_ADMIN_CLIENT_ID: identity-tenant
+      KEYCLOAK_ADMIN_CLIENT_SECRET: ${IDENTITY_CLIENT_SECRET:?Set IDENTITY_CLIENT_SECRET in .env.local}
       IDENTITY_DB_USER: ${IDENTITY_DB_USER:?Set IDENTITY_DB_USER in .env.local}
       IDENTITY_DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env.local}
       DB_URL: jdbc:postgresql://identity-microservice-db:5432/identity
       DB_USERNAME: ${IDENTITY_DB_USER:?Set IDENTITY_DB_USER in .env.local}
       DB_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env.local}
+      DB_MIGRATION_USERNAME: ${IDENTITY_DB_USER:?Set IDENTITY_DB_USER in .env.local}
+      DB_MIGRATION_PASSWORD: ${IDENTITY_DB_PASSWORD:?Set IDENTITY_DB_PASSWORD in .env.local}
     ports:
       - "127.0.0.1:${IDENTITY_SERVICE_PORT:-8081}:8081"
     depends_on:
@@ -82,6 +88,9 @@ services:
       dockerfile: services/store-config/Dockerfile
     environment:
       SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
       KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
       KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
       STORE_DB_USER: ${STORE_DB_USER:?Set STORE_DB_USER in .env.local}

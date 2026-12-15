@@ -45,6 +45,27 @@ function Get-HttpStatus {
     }
 }
 
+function Wait-ServiceHealth {
+    param(
+        [Parameter(Mandatory = $true)][string]$Name,
+        [Parameter(Mandatory = $true)][string]$Uri
+    )
+
+    $deadline = (Get-Date).AddMinutes(2)
+    while ((Get-Date) -lt $deadline) {
+        try {
+            $health = Invoke-RestMethod -Uri $Uri -Method Get -TimeoutSec 5
+            if ($health.status -eq 'UP') {
+                return $health
+            }
+        } catch {
+            Start-Sleep -Seconds 2
+        }
+    }
+
+    throw "$Name did not become healthy within two minutes. Check its Docker Compose logs."
+}
+
 function New-PkceValue {
     $bytes = New-Object byte[] 32
     $generator = [System.Security.Cryptography.RandomNumberGenerator]::Create()
@@ -256,9 +277,9 @@ try {
     Write-Check -Name 'issuer matches the local realm' -Passed ($claims.iss -eq $issuerUri)
     Write-Check -Name 'audience contains vengaveci-api' -Passed ($audiences -contains 'vengaveci-api')
 
-    $identityHealth = Invoke-RestMethod -Uri 'http://127.0.0.1:8081/actuator/health' -Method Get -TimeoutSec 10
+    $identityHealth = Wait-ServiceHealth -Name 'identity-tenant' -Uri 'http://127.0.0.1:8081/actuator/health'
     Write-Check -Name 'identity-tenant health is UP' -Passed ($identityHealth.status -eq 'UP')
-    $storeHealth = Invoke-RestMethod -Uri 'http://127.0.0.1:8082/actuator/health' -Method Get -TimeoutSec 10
+    $storeHealth = Wait-ServiceHealth -Name 'store-config' -Uri 'http://127.0.0.1:8082/actuator/health'
     Write-Check -Name 'store-config health is UP' -Passed ($storeHealth.status -eq 'UP')
 
     $identityInfoUri = 'http://127.0.0.1:8081/actuator/info'
