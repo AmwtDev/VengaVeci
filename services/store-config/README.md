@@ -1,0 +1,39 @@
+# Stores and Configuration Service
+
+The service provides the owner-only store configuration API under
+`/api/v1/owner/stores`. Store ownership is derived from the verified Keycloak
+`tenant_id` claim; the request body cannot choose the tenant.
+
+## API
+
+- `POST /api/v1/owner/stores` creates a store in `DRAFT`.
+- `GET /api/v1/owner/stores/{storeId}` reads a store in the caller's tenant.
+- `PATCH /api/v1/owner/stores/{storeId}` updates only supplied fields.
+- `POST /api/v1/owner/stores/{storeId}/activation` activates a ready store.
+
+Activation requires a non-empty `commercialName` and `city`. An active store
+cannot be activated again. Only the `OWNER` realm role can use these routes;
+all errors follow the shared DEC-37 format.
+
+## Configuration
+
+Supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KEYCLOAK_ISSUER_URI`,
+`KEYCLOAK_JWK_SET_URI`, `CONFIG_SERVER_URL`, and `EUREKA_SERVER_URL` through
+the environment or Config Server. No endpoint or credential values are
+embedded in the production configuration.
+
+Actuator exposes liveness and readiness probes; readiness includes the
+database health check.
+
+## Verification
+
+Run `mvn -q verify` from this module. Integration tests require Docker and use
+PostgreSQL 16 and Keycloak 24.0.5 with the read-only realm export at
+`../../infra/keycloak/realm-export.json`.
+
+The first migration is
+`src/main/resources/db/migration/V1__create_stores.sql`.
+
+Security and error-response classes are temporarily repeated in this service
+until the shared policy from AM-13 is available; extracting them is tracked as
+technical debt.

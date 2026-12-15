@@ -1,0 +1,44 @@
+{
+  "name": "VengaVeci - eventos de cuenta por correo",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "account-events",
+        "responseMode": "onReceived",
+        "options": {}
+      },
+      "id": "64e2dfd7-bfed-4d21-89db-f7730179c3c1",
+      "name": "Recibir evento de cuenta",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.1,
+      "position": [260, 300],
+      "webhookId": "0d92ca2d-2a7b-4237-8b4c-e87d23f3fe57"
+    },
+    {
+      "parameters": {
+        "fromEmail": "VengaVeci <no-reply@vengaveci.local>",
+        "toEmail": "={{ $json.body.email }}",
+        "subject": "={{ 'VengaVeci · ' + $json.body.event }}",
+        "emailFormat": "text",
+        "text": "={{ ['Hola ' + ($json.body.username || 'Veci') + ',', '', 'Evento: ' + $json.body.event, 'Fecha: ' + $json.body.occurredAt, $json.body.storeName ? 'Tienda: ' + $json.body.storeName : '', $json.body.invitationUrl ? 'Enlace de muestra: ' + $json.body.invitationUrl : '', '', 'Este aviso fue generado por el flujo local de VengaVeci con n8n.'].filter(Boolean).join('\\n') }}",
+        "options": {}
+      },
+      "id": "19ea1260-7e3d-4a2a-a8d4-63f14f0bbcec",
+      "name": "Enviar aviso por correo",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [520, 300]
+    }
+  ],
+  "connections": {
+    "Recibir evento de cuenta": {
+      "main": [[{ "node": "Enviar aviso por correo", "type": "main", "index": 0 }]]
+    }
+  },
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "versionId": "09a27e27-13ba-40f0-aa5d-6a0d25104c6b",
+  "meta": { "templateCredsSetupCompleted": false },
+  "tags": []
+}
