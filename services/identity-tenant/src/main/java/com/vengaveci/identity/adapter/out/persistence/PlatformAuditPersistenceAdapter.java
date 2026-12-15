@@ -1,6 +1,7 @@
 package com.vengaveci.identity.adapter.out.persistence;
 
-import java.sql.Timestamp;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
@@ -30,6 +31,6 @@ public class PlatformAuditPersistenceAdapter implements PlatformAuditRepository 
 				audit.targetId(),
 				audit.justification(),
 				audit.correlationId(),
-				Timestamp.from(audit.occurredAt()));
+				OffsetDateTime.ofInstant(audit.occurredAt(), ZoneOffset.UTC));
 	}
 }

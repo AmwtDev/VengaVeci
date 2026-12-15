@@ -1,6 +1,7 @@
 package com.vengaveci.identity.adapter.out.persistence;
 
-import java.sql.Timestamp;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -38,7 +39,7 @@ public class TenantPersistenceAdapter implements TenantRepository {
 				tenant.id(),
 				tenant.name(),
 				tenant.status().name(),
-				Timestamp.from(tenant.createdAt())) == 1;
+				OffsetDateTime.ofInstant(tenant.createdAt(), ZoneOffset.UTC)) == 1;
 	}
 
 	@Override
