@@ -1,14 +1,21 @@
 import { randomBytes, createHash } from 'node:crypto';
 import { createServer } from 'node:http';
+import { readFile } from 'node:fs/promises';
+import { extname, resolve, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const port = Number(process.env.BFF_PORT || 5174);
+const host = process.env.BFF_HOST || '127.0.0.1';
 const origin = process.env.WEB_ORIGIN || 'http://localhost:5173';
 const issuer = process.env.KEYCLOAK_ISSUER_URI || 'http://127.0.0.1:8080/realms/vengaveci';
+const backchannelIssuer = process.env.KEYCLOAK_BACKCHANNEL_ISSUER_URI || issuer;
 const clientId = process.env.KEYCLOAK_WEB_CLIENT_ID || 'web';
+const clientSecret = process.env.KEYCLOAK_WEB_CLIENT_SECRET || '';
 const sessionCookie = 'vengaveci_session';
 const sessionLifetimeSeconds = 8 * 60 * 60;
 const secureCookie = process.env.NODE_ENV === 'production';
 const n8nWebhook = process.env.N8N_EVENTS_WEBHOOK_URL || '';
+const staticRoot = fileURLToPath(new URL('./dist/', import.meta.url));
 const sessions = new Map();
 const pendingLogins = new Map();
 const services = {
@@ -89,12 +96,13 @@ async function finishLogin(requestUrl, response) {
     return;
   }
   pendingLogins.delete(returnedState);
-  const tokenResponse = await fetch(`${issuer}/protocol/openid-connect/token`, {
+  const tokenResponse = await fetch(`${backchannelIssuer}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'authorization_code',
       client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
       code,
       redirect_uri: `${origin}/auth/callback`,
       code_verifier: login.verifier,
@@ -138,12 +146,13 @@ async function getSession(request) {
     sessions.delete(id);
     return null;
   }
-  const refreshed = await fetch(`${issuer}/protocol/openid-connect/token`, {
+  const refreshed = await fetch(`${backchannelIssuer}/protocol/openid-connect/token`, {
     method: 'POST',
     headers: { 'content-type': 'application/x-www-form-urlencoded' },
     body: new URLSearchParams({
       grant_type: 'refresh_token',
       client_id: clientId,
+      ...(clientSecret ? { client_secret: clientSecret } : {}),
       refresh_token: session.refreshToken,
     }),
   });
@@ -187,6 +196,15 @@ async function notifyN8n(payload) {
     console.warn(`n8n account event unavailable: ${error.message}`);
     return false;
   }
+}
+
+function notifyAccountEvent(event, user) {
+  return notifyN8n({
+    event,
+    email: user.email,
+    username: user.username,
+    occurredAt: new Date().toISOString(),
+  });
 }
 
 async function readJsonBody(request) {
@@ -275,6 +293,59 @@ async function proxyApi(request, response, requestUrl, prefix) {
   }
 }
 
+async function serveFrontend(request, response, requestUrl) {
+  let pathname;
+  try {
+    pathname = decodeURIComponent(requestUrl.pathname);
+  } catch {
+    return sendJson(response, 400, { message: 'La ruta no es válida.' });
+  }
+
+  const relativePath = pathname === '/' ? 'index.html' : pathname.slice(1);
+  const candidate = resolve(staticRoot, relativePath);
+  if (candidate !== staticRoot && !candidate.startsWith(`${staticRoot}${sep}`)) {
+    return sendJson(response, 400, { message: 'La ruta no es válida.' });
+  }
+
+  let filePath = candidate;
+  let body;
+  try {
+    body = await readFile(filePath);
+  } catch {
+    if (extname(pathname)) return sendJson(response, 404, { message: 'Recurso no encontrado.' });
+    filePath = resolve(staticRoot, 'index.html');
+    try {
+      body = await readFile(filePath);
+    } catch {
+      return sendJson(response, 404, { message: 'Frontend no disponible.' });
+    }
+  }
+
+  const contentTypes = {
+    '.css': 'text/css; charset=utf-8',
+    '.html': 'text/html; charset=utf-8',
+    '.ico': 'image/x-icon',
+    '.js': 'text/javascript; charset=utf-8',
+    '.json': 'application/json; charset=utf-8',
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.txt': 'text/plain; charset=utf-8',
+    '.webp': 'image/webp',
+    '.woff': 'font/woff',
+    '.woff2': 'font/woff2',
+  };
+  const isIndex = filePath === resolve(staticRoot, 'index.html');
+  response.writeHead(200, {
+    'content-type': contentTypes[extname(filePath)] || 'application/octet-stream',
+    'cache-control': isIndex ? 'no-cache' : 'public, max-age=31536000, immutable',
+    'x-content-type-options': 'nosniff',
+    'x-frame-options': 'DENY',
+    'referrer-policy': 'strict-origin-when-cross-origin',
+    'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+  });
+  response.end(request.method === 'HEAD' ? undefined : body);
+}
+
 async function logout(request, response) {
   const id = cookieValue(request, sessionCookie);
   const session = id ? sessions.get(id) : null;
@@ -299,6 +370,10 @@ const server = createServer(async (request, response) => {
   if (requestUrl.pathname === '/auth/callback' && request.method === 'GET') {
     try { return await finishLogin(requestUrl, response); }
     catch {
+      if (response.headersSent || response.writableEnded) {
+        console.error('Keycloak callback failed after the response was sent.');
+        return;
+      }
       response.writeHead(303, { location: '/?loginError=callback_failed', 'cache-control': 'no-store' });
       response.end();
       return;
@@ -319,13 +394,17 @@ const server = createServer(async (request, response) => {
   if (requestUrl.pathname === '/auth/events' && request.method === 'POST') {
     return handleLocalMockEvent(request, response);
   }
+  if (requestUrl.pathname === '/healthz' && ['GET', 'HEAD'].includes(request.method)) {
+    return sendJson(response, 200, { status: 'UP' });
+  }
   const prefix = Object.keys(services).find((path) => requestUrl.pathname.startsWith(path));
   if (prefix) return proxyApi(request, response, requestUrl, prefix);
+  if (['GET', 'HEAD'].includes(request.method)) return serveFrontend(request, response, requestUrl);
   sendJson(response, 404, { message: 'BFF route not found.' });
 });
 
-server.listen(port, '127.0.0.1', () => {
-  console.log(`VengaVeci BFF en http://127.0.0.1:${port}`);
+server.listen(port, host, () => {
+  console.log(`VengaVeci BFF en http://${host}:${port}`);
   console.log(`Frontend origin: ${origin}`);
   console.log(`Identity API: ${services['/api/identity/']}`);
   console.log(`Stores API:   ${services['/api/stores/']}`);
