@@ -1,8 +1,9 @@
 spring:
   application:
     name: identity-tenant
-  config:
-    import: "optional:configserver:${CONFIG_SERVER_URL}"
+  cloud:
+    config:
+      enabled: false
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}

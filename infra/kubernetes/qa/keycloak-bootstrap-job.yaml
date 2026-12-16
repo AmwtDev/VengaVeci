@@ -1,0 +1,29 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qa-keycloak-bootstrap
+  namespace: vengaveci-qa
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: keycloak-bootstrap
+          image: python:3.13-alpine
+          command: ["python", "/scripts/bootstrap-keycloak.py"]
+          envFrom:
+            - configMapRef:
+                name: qa-keycloak-bootstrap-config
+            - secretRef:
+                name: qa-app-secrets
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: qa-keycloak-bootstrap-script
+            defaultMode: 0444

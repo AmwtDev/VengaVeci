@@ -1,6 +1,6 @@
 # VengaVeci Web (AM-16)
 
-React + TypeScript + Vite frontend with a local Node BFF. Authentication uses Keycloak Authorization Code + PKCE. OAuth tokens stay server-side; the browser receives only an `HttpOnly; SameSite=Strict` session cookie (`Secure` is enabled behind production HTTPS). The Spring APIs keep validating the access token, role, audience, and tenant.
+React + TypeScript + Vite frontend with a Node BFF. The BFF serves the built frontend in a container and proxies the Identity and Stores APIs. Authentication uses Keycloak Authorization Code + PKCE. OAuth tokens stay server-side; the browser receives only an `HttpOnly; SameSite=Strict` session cookie (`Secure` is enabled in production). The Spring APIs keep validating the access token, role, audience, and tenant.
 
 ## Start the local app
 
@@ -68,9 +68,12 @@ See [`automation/n8n/README.md`](../../automation/n8n/README.md) to start n8n an
 | Variable | Default | Purpose |
 | --- | --- | --- |
 | `BFF_PORT` | `5174` | Local BFF port |
+| `BFF_HOST` | `127.0.0.1` | BFF bind address; use `0.0.0.0` inside a container |
 | `WEB_ORIGIN` | `http://localhost:5173` | OAuth callback and allowed write origin |
 | `KEYCLOAK_ISSUER_URI` | `http://127.0.0.1:8080/realms/vengaveci` | Local OIDC issuer |
 | `KEYCLOAK_WEB_CLIENT_ID` | `web` | Public Keycloak client ID |
+| `KEYCLOAK_WEB_CLIENT_SECRET` | empty | Confidential QA BFF client secret; empty for the local public client |
+| `KEYCLOAK_BACKCHANNEL_ISSUER_URI` | same as issuer | Internal Keycloak URL for token and refresh exchanges |
 | `IDENTITY_SERVICE_URL` | `http://127.0.0.1:8081` | Identity service base URL |
 | `STORE_SERVICE_URL` | `http://127.0.0.1:8082` | Stores service base URL |
 | `N8N_EVENTS_WEBHOOK_URL` | empty | Optional local n8n webhook |

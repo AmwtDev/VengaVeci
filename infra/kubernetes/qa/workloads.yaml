@@ -1,0 +1,370 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: service-registry
+  namespace: vengaveci-qa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: service-registry
+  template:
+    metadata:
+      labels:
+        app: service-registry
+    spec:
+      containers:
+        - name: service-registry
+          image: ${SERVICE_REGISTRY_IMAGE}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8761
+          env:
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:MaxRAMPercentage=70
+          readinessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8761
+            initialDelaySeconds: 20
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8761
+            initialDelaySeconds: 45
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: service-registry
+  namespace: vengaveci-qa
+spec:
+  selector:
+    app: service-registry
+  ports:
+    - name: http
+      port: 8761
+      targetPort: 8761
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: keycloak
+  namespace: vengaveci-qa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: keycloak
+  template:
+    metadata:
+      labels:
+        app: keycloak
+    spec:
+      containers:
+        - name: keycloak
+          image: quay.io/keycloak/keycloak:24.0.5
+          args: ["start", "--import-realm"]
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: management
+              containerPort: 9000
+          envFrom:
+            - configMapRef:
+                name: qa-keycloak-config
+          env:
+            - name: KEYCLOAK_ADMIN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_KEYCLOAK_ADMIN_USERNAME
+            - name: KEYCLOAK_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_KEYCLOAK_ADMIN_PASSWORD
+            - name: KC_DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_KEYCLOAK_DB_PASSWORD
+          volumeMounts:
+            - name: realm-import
+              mountPath: /opt/keycloak/data/import/realm.json
+              subPath: realm.json
+              readOnly: true
+          startupProbe:
+            httpGet:
+              path: /health/ready
+              port: 9000
+            periodSeconds: 10
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /health/ready
+              port: 9000
+            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /health/live
+              port: 9000
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 250m
+              memory: 768Mi
+            limits:
+              cpu: 1000m
+              memory: 1536Mi
+      volumes:
+        - name: realm-import
+          configMap:
+            name: qa-keycloak-realm
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: keycloak
+  namespace: vengaveci-qa
+spec:
+  type: NodePort
+  selector:
+    app: keycloak
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      nodePort: 32000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: identity-tenant
+  namespace: vengaveci-qa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: identity-tenant
+  template:
+    metadata:
+      labels:
+        app: identity-tenant
+    spec:
+      containers:
+        - name: identity-tenant
+          image: ${IDENTITY_IMAGE}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8081
+          envFrom:
+            - configMapRef:
+                name: qa-common-config
+            - configMapRef:
+                name: qa-identity-config
+          env:
+            - name: SERVER_PORT
+              value: "8081"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_IDENTITY_DB_PASSWORD
+            - name: DB_MIGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_IDENTITY_MIGRATION_PASSWORD
+            - name: KEYCLOAK_ADMIN_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_IDENTITY_CLIENT_SECRET
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:MaxRAMPercentage=70
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8081
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8081
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 150m
+              memory: 512Mi
+            limits:
+              cpu: 750m
+              memory: 1024Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: identity-tenant
+  namespace: vengaveci-qa
+spec:
+  selector:
+    app: identity-tenant
+  ports:
+    - name: http
+      port: 8081
+      targetPort: 8081
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: store-config
+  namespace: vengaveci-qa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: store-config
+  template:
+    metadata:
+      labels:
+        app: store-config
+    spec:
+      containers:
+        - name: store-config
+          image: ${STORE_IMAGE}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8082
+          envFrom:
+            - configMapRef:
+                name: qa-common-config
+            - configMapRef:
+                name: qa-store-config
+          env:
+            - name: SERVER_PORT
+              value: "8082"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_STORE_DB_PASSWORD
+            - name: DB_MIGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_STORE_MIGRATION_PASSWORD
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:MaxRAMPercentage=70
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8082
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8082
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 150m
+              memory: 512Mi
+            limits:
+              cpu: 750m
+              memory: 1024Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: store-config
+  namespace: vengaveci-qa
+spec:
+  selector:
+    app: store-config
+  ports:
+    - name: http
+      port: 8082
+      targetPort: 8082
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web-bff
+  namespace: vengaveci-qa
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: web-bff
+  template:
+    metadata:
+      labels:
+        app: web-bff
+    spec:
+      containers:
+        - name: web-bff
+          image: ${WEB_IMAGE}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 5174
+          envFrom:
+            - configMapRef:
+                name: qa-web-config
+          env:
+            - name: NODE_ENV
+              value: production
+            - name: KEYCLOAK_WEB_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_WEB_CLIENT_SECRET
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: 5174
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: 5174
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: 500m
+              memory: 512Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web-bff
+  namespace: vengaveci-qa
+spec:
+  type: NodePort
+  selector:
+    app: web-bff
+  ports:
+    - name: http
+      port: 5174
+      targetPort: 5174
+      nodePort: 31744

@@ -18,19 +18,34 @@ output "private_subnet_ids" {
   description = "QA private subnet IDs."
 }
 
-output "alb_dns_name" {
-  value       = aws_lb.public.dns_name
-  description = "ALB DNS name for the external QA DNS owner."
+output "api_gateway_domain_target" {
+  value       = aws_apigatewayv2_domain_name.qa.domain_name_configuration[0].target_domain_name
+  description = "Regional API Gateway target for the external QA DNS CNAME."
+}
+
+output "api_gateway_invoke_url" {
+  value       = aws_apigatewayv2_api.qa.api_endpoint
+  description = "Default API Gateway endpoint used for smoke tests before external DNS is updated."
 }
 
 output "qa_hostname" {
   value       = var.qa_hostname
-  description = "Custom hostname that must resolve to the ALB before login is enabled."
+  description = "Custom hostname used by the public API Gateway domain."
+}
+
+output "internal_alb_dns_name" {
+  value       = aws_lb.application.dns_name
+  description = "Private ALB DNS name used by API Gateway VPC Link."
+}
+
+output "qa_assets_bucket_name" {
+  value       = aws_s3_bucket.qa_assets.bucket
+  description = "Private S3 bucket for QA application assets."
 }
 
 output "ecr_repository_urls" {
   value       = { for name, repository in aws_ecr_repository.service : name => repository.repository_url }
-  description = "ECR repositories for the backend services."
+  description = "ECR repositories for all QA workloads."
 }
 
 output "keycloak_database_endpoint" {
@@ -41,4 +56,24 @@ output "keycloak_database_endpoint" {
 output "keycloak_database_secret_arn" {
   value       = aws_db_instance.keycloak.master_user_secret[0].secret_arn
   description = "AWS-managed Secrets Manager secret for the RDS master credentials."
+}
+
+output "identity_database_endpoint" {
+  value       = aws_db_instance.identity.address
+  description = "Private PostgreSQL endpoint for Identity Tenant."
+}
+
+output "identity_database_secret_arn" {
+  value       = aws_db_instance.identity.master_user_secret[0].secret_arn
+  description = "AWS-managed Secrets Manager secret for Identity migration credentials."
+}
+
+output "store_database_endpoint" {
+  value       = aws_db_instance.store.address
+  description = "Private PostgreSQL endpoint for Store Config."
+}
+
+output "store_database_secret_arn" {
+  value       = aws_db_instance.store.master_user_secret[0].secret_arn
+  description = "AWS-managed Secrets Manager secret for Store migration credentials."
 }

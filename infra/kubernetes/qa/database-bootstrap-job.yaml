@@ -1,0 +1,31 @@
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qa-database-bootstrap
+  namespace: vengaveci-qa
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: database-bootstrap
+          image: postgres:16.6-alpine
+          command: ["/bin/sh", "/scripts/bootstrap-database-users.sh"]
+          envFrom:
+            - configMapRef:
+                name: qa-database-config
+            - secretRef:
+                name: qa-db-app-passwords
+            - secretRef:
+                name: qa-db-admin-bootstrap
+          volumeMounts:
+            - name: scripts
+              mountPath: /scripts
+              readOnly: true
+      volumes:
+        - name: scripts
+          configMap:
+            name: qa-database-bootstrap-scripts
+            defaultMode: 0555

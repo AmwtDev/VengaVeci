@@ -33,5 +33,6 @@
     <modules>
         <module>services/identity-tenant</module>
         <module>services/store-config</module>
+        <module>services/service-registry</module>
     </modules>
 </project>

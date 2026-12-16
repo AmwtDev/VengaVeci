@@ -32,3 +32,5 @@ local.properties
 *.tfvars
 !*.tfvars.example
 kubeconfig*
+
+sonar-project.properties

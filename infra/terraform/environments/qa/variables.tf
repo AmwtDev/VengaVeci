@@ -3,8 +3,8 @@ variable "account_id" {
   type        = string
 
   validation {
-    condition     = var.account_id == "743284514140"
-    error_message = "The QA Terraform root must use AWS account 743284514140."
+    condition     = can(regex("^[0-9]{12}$", var.account_id))
+    error_message = "account_id must be a 12-digit AWS account ID."
   }
 }
 
@@ -57,18 +57,6 @@ variable "node_count" {
   }
 }
 
-variable "eks_api_cidrs" {
-  description = "Operator CIDRs allowed to reach the public EKS API endpoint."
-  type        = list(string)
-
-  validation {
-    condition = length(var.eks_api_cidrs) > 0 && alltrue([
-      for cidr in var.eks_api_cidrs : can(cidrhost(cidr, 0)) && cidr != "0.0.0.0/0"
-    ])
-    error_message = "Set valid, restricted IPv4 CIDRs; do not expose the EKS API to 0.0.0.0/0."
-  }
-}
-
 variable "acm_certificate_arn" {
   description = "Existing us-east-1 ACM certificate ARN for the QA hostname."
   type        = string
@@ -87,5 +75,16 @@ variable "keycloak_node_port" {
   validation {
     condition     = var.keycloak_node_port >= 30000 && var.keycloak_node_port <= 32767
     error_message = "keycloak_node_port must be in the Kubernetes NodePort range."
+  }
+}
+
+variable "web_node_port" {
+  description = "NodePort exposed by the web BFF service behind the internal ALB."
+  type        = number
+  default     = 31744
+
+  validation {
+    condition     = var.web_node_port >= 30000 && var.web_node_port <= 32767
+    error_message = "web_node_port must be in the Kubernetes NodePort range."
   }
 }

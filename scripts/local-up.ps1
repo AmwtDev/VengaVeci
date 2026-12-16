@@ -2,7 +2,13 @@ $ErrorActionPreference = 'Stop'
 
 $repoRoot = Split-Path -Parent $PSScriptRoot
 $envFile = Join-Path $repoRoot '.env.local'
-$composeFile = Join-Path $repoRoot 'docker-compose.local.yml'
+$composeFile = Join-Path $repoRoot 'compose.local.yml'
+if (-not (Test-Path -LiteralPath $composeFile -PathType Leaf)) {
+    $composeFile = Join-Path $repoRoot 'docker-compose.local.yml'
+}
+if (-not (Test-Path -LiteralPath $composeFile -PathType Leaf)) {
+    throw 'Missing compose.local.yml (or legacy docker-compose.local.yml) in the repository root.'
+}
 
 if (-not (Test-Path -LiteralPath $envFile -PathType Leaf)) {
     throw 'Missing .env.local. Copy .env.local.example to .env.local and set local credentials.'

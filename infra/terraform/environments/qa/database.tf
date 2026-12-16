@@ -43,3 +43,76 @@ resource "aws_db_instance" "keycloak" {
   deletion_protection         = false
   skip_final_snapshot         = true
 }
+
+resource "aws_security_group" "application_database" {
+  name        = "vengaveci-${var.environment}-application-db"
+  description = "PostgreSQL access from the private EKS cluster."
+  vpc_id      = module.network.vpc_id
+
+  ingress {
+    description     = "PostgreSQL traffic from EKS nodes and pods."
+    from_port       = 5432
+    to_port         = 5432
+    protocol        = "tcp"
+    security_groups = [aws_eks_cluster.qa.vpc_config[0].cluster_security_group_id]
+  }
+
+  tags = {
+    Name = "vengaveci-${var.environment}-application-db"
+  }
+}
+
+resource "aws_db_subnet_group" "application" {
+  name       = "vengaveci-${var.environment}-application"
+  subnet_ids = module.network.private_subnet_ids
+
+  tags = {
+    Name = "vengaveci-${var.environment}-application"
+  }
+}
+
+resource "aws_db_instance" "identity" {
+  identifier                  = "vengaveci-${var.environment}-identity"
+  engine                      = "postgres"
+  instance_class              = "db.t3.micro"
+  allocated_storage           = 20
+  storage_type                = "gp3"
+  db_name                     = "identity"
+  username                    = "identity_admin"
+  manage_master_user_password = true
+  db_subnet_group_name        = aws_db_subnet_group.application.name
+  vpc_security_group_ids      = [aws_security_group.application_database.id]
+  publicly_accessible         = false
+  storage_encrypted           = true
+  backup_retention_period     = 1
+  auto_minor_version_upgrade  = true
+  deletion_protection         = false
+  skip_final_snapshot         = true
+
+  tags = {
+    Name = "vengaveci-${var.environment}-identity"
+  }
+}
+
+resource "aws_db_instance" "store" {
+  identifier                  = "vengaveci-${var.environment}-store"
+  engine                      = "postgres"
+  instance_class              = "db.t3.micro"
+  allocated_storage           = 20
+  storage_type                = "gp3"
+  db_name                     = "store"
+  username                    = "store_admin"
+  manage_master_user_password = true
+  db_subnet_group_name        = aws_db_subnet_group.application.name
+  vpc_security_group_ids      = [aws_security_group.application_database.id]
+  publicly_accessible         = false
+  storage_encrypted           = true
+  backup_retention_period     = 1
+  auto_minor_version_upgrade  = true
+  deletion_protection         = false
+  skip_final_snapshot         = true
+
+  tags = {
+    Name = "vengaveci-${var.environment}-store"
+  }
+}

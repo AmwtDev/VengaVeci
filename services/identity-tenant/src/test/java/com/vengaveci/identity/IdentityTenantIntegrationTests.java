@@ -90,7 +90,7 @@ class IdentityTenantIntegrationTests {
 					.withCommand("start-dev", "--import-realm", "--http-port=8080")
 					.waitingFor(Wait.forHttp("/realms/vengaveci/.well-known/openid-configuration")
 							.forStatusCode(200)
-							.withStartupTimeout(Duration.ofMinutes(3)));
+							.withStartupTimeout(Duration.ofMinutes(6)));
 
 	private static boolean infrastructurePrepared;
 	private static String serviceDbPassword;

@@ -18,9 +18,9 @@ all errors follow the shared DEC-37 format.
 ## Configuration
 
 Supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KEYCLOAK_ISSUER_URI`,
-`KEYCLOAK_JWK_SET_URI`, `CONFIG_SERVER_URL`, and `EUREKA_SERVER_URL` through
-the environment or Config Server. No endpoint or credential values are
-embedded in the production configuration.
+`KEYCLOAK_JWK_SET_URI`, and `EUREKA_SERVER_URL` through the environment.
+Config Server is not enabled in the QA deployment. No endpoint or credential
+values are embedded in the production configuration.
 
 Actuator exposes liveness and readiness probes; readiness includes the
 database health check.
@@ -31,8 +31,10 @@ Run `mvn -q verify` from this module. Integration tests require Docker and use
 PostgreSQL 16 and Keycloak 24.0.5 with the read-only realm export at
 `../../infra/keycloak/realm-export.json`.
 
-The first migration is
-`src/main/resources/db/migration/V1__create_stores.sql`.
+Flyway V1 preserves the original stores and opening-hours schema.
+`V2__migrate_store_model.sql` upgrades it to the current tenant-scoped store
+model while retaining legacy owner IDs and opening-hours rows. Keep applied
+migrations immutable; add a new version for schema changes.
 
 Security and error-response classes are temporarily repeated in this service
 until the shared policy from AM-13 is available; extracting them is tracked as
