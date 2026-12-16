@@ -3,6 +3,7 @@ WORKDIR /workspace
 COPY pom.xml ./pom.xml
 COPY services/identity-tenant/pom.xml ./services/identity-tenant/pom.xml
 COPY services/store-config/pom.xml ./services/store-config/pom.xml
+COPY services/service-registry/pom.xml ./services/service-registry/pom.xml
 COPY services/identity-tenant/src ./services/identity-tenant/src
 RUN mvn -B -ntp -pl services/identity-tenant -am -DskipTests package
 
