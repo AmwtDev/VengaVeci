@@ -1,0 +1,362 @@
+name: Deploy QA
+
+on:
+  push:
+    branches: [QA]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-qa
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Provision and deploy QA
+    if: github.ref == 'refs/heads/QA'
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 90
+    env:
+      AWS_REGION: ${{ vars.AWS_REGION }}
+      AWS_ACCOUNT_ID: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_STATE_BUCKET: ${{ vars.TF_STATE_BUCKET }}
+      QA_HOSTNAME: ${{ vars.QA_HOSTNAME }}
+      ACM_CERTIFICATE_ARN: ${{ vars.ACM_CERTIFICATE_ARN }}
+      QA_TEST_USERNAME: ${{ vars.QA_TEST_USERNAME }}
+      QA_TEST_EMAIL: ${{ vars.QA_TEST_EMAIL }}
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      QA_KEYCLOAK_ADMIN_USERNAME: ${{ secrets.QA_KEYCLOAK_ADMIN_USERNAME }}
+      QA_KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.QA_KEYCLOAK_ADMIN_PASSWORD }}
+      QA_WEB_CLIENT_SECRET: ${{ secrets.QA_WEB_CLIENT_SECRET }}
+      QA_IDENTITY_CLIENT_SECRET: ${{ secrets.QA_IDENTITY_CLIENT_SECRET }}
+      QA_KEYCLOAK_DB_PASSWORD: ${{ secrets.QA_KEYCLOAK_DB_PASSWORD }}
+      QA_IDENTITY_DB_PASSWORD: ${{ secrets.QA_IDENTITY_DB_PASSWORD }}
+      QA_IDENTITY_MIGRATION_PASSWORD: ${{ secrets.QA_IDENTITY_MIGRATION_PASSWORD }}
+      QA_STORE_DB_PASSWORD: ${{ secrets.QA_STORE_DB_PASSWORD }}
+      QA_STORE_MIGRATION_PASSWORD: ${{ secrets.QA_STORE_MIGRATION_PASSWORD }}
+      QA_TEST_USER_PASSWORD: ${{ secrets.QA_TEST_USER_PASSWORD }}
+      TF_VAR_account_id: ${{ vars.AWS_ACCOUNT_ID }}
+      TF_VAR_region: ${{ vars.AWS_REGION }}
+      TF_VAR_environment: qa
+      TF_VAR_qa_hostname: ${{ vars.QA_HOSTNAME }}
+      TF_VAR_acm_certificate_arn: ${{ vars.ACM_CERTIFICATE_ARN }}
+
+    steps:
+      - name: Check out QA source
+        uses: actions/checkout@v4
+
+      - name: Check required QA configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          required=(
+            AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN AWS_REGION AWS_ACCOUNT_ID
+            TF_STATE_BUCKET QA_HOSTNAME ACM_CERTIFICATE_ARN
+            QA_KEYCLOAK_ADMIN_USERNAME QA_KEYCLOAK_ADMIN_PASSWORD QA_WEB_CLIENT_SECRET
+            QA_IDENTITY_CLIENT_SECRET QA_KEYCLOAK_DB_PASSWORD QA_IDENTITY_DB_PASSWORD
+            QA_IDENTITY_MIGRATION_PASSWORD QA_STORE_DB_PASSWORD QA_STORE_MIGRATION_PASSWORD
+            QA_TEST_USERNAME QA_TEST_EMAIL QA_TEST_USER_PASSWORD
+          )
+          for name in "${required[@]}"; do
+            if [[ -z "${!name:-}" ]]; then
+              echo "Missing required GitHub Actions QA value: $name" >&2
+              exit 1
+            fi
+          done
+          [[ "$AWS_REGION" == "us-east-1" ]] || { echo 'AWS_REGION must be us-east-1.' >&2; exit 1; }
+          [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo 'AWS_ACCOUNT_ID must be the 12-digit account ID for the active Academy session.' >&2; exit 1; }
+          [[ "$TF_STATE_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ && "$TF_STATE_BUCKET" != *..* ]] || { echo 'TF_STATE_BUCKET must be a valid lowercase S3 bucket name.' >&2; exit 1; }
+          [[ "$QA_HOSTNAME" == "qa.vengaveci-qa.dns.army" ]] || { echo 'QA_HOSTNAME must match the issued wildcard certificate.' >&2; exit 1; }
+          [[ "$ACM_CERTIFICATE_ARN" == "arn:aws:acm:${AWS_REGION}:${AWS_ACCOUNT_ID}:certificate/"* ]] || { echo 'ACM_CERTIFICATE_ARN must belong to the configured AWS account and region.' >&2; exit 1; }
+
+      - name: Configure temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: ${{ vars.AWS_REGION }}
+
+      - name: Verify AWS account and active Academy session
+        shell: bash
+        run: |
+          set -euo pipefail
+          actual_account="$(aws sts get-caller-identity --query Account --output text)"
+          if [[ "$actual_account" != "$AWS_ACCOUNT_ID" ]]; then
+            echo "AWS account mismatch: expected $AWS_ACCOUNT_ID, received $actual_account." >&2
+            exit 1
+          fi
+          aws sts get-caller-identity --query Arn --output text
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Bootstrap private Terraform state bucket
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! aws s3api head-bucket --bucket "$TF_STATE_BUCKET" >/dev/null 2>&1; then
+            aws s3api create-bucket --bucket "$TF_STATE_BUCKET" --region "$AWS_REGION"
+          fi
+          aws s3api put-public-access-block --bucket "$TF_STATE_BUCKET" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+          aws s3api put-bucket-versioning --bucket "$TF_STATE_BUCKET" --versioning-configuration Status=Enabled
+          aws s3api put-bucket-encryption --bucket "$TF_STATE_BUCKET" --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+
+      - name: Terraform apply
+        shell: bash
+        run: |
+          set -euo pipefail
+          terraform -chdir=infra/terraform/environments/qa init -input=false \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="key=vengaveci/qa/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          terraform fmt -check -recursive infra/terraform
+          terraform -chdir=infra/terraform/environments/qa validate
+          terraform -chdir=infra/terraform/environments/qa plan -input=false -out=tfplan
+          terraform -chdir=infra/terraform/environments/qa apply -input=false -auto-approve tfplan
+          terraform -chdir=infra/terraform/environments/qa output -json > "$RUNNER_TEMP/qa-terraform-outputs.json"
+
+      - name: Build and push immutable QA images
+        shell: bash
+        run: |
+          set -euo pipefail
+          image_tag="qa-${GITHUB_SHA:0:12}-${GITHUB_RUN_ATTEMPT}"
+          echo "IMAGE_TAG=$image_tag" >> "$GITHUB_ENV"
+          repositories="$(jq -r '.ecr_repository_urls.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          registry="$(cut -d/ -f1 <<< "$(jq -r '."web-bff"' <<< "$repositories")")"
+          aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry"
+
+          build_and_push() {
+            local name="$1"
+            local dockerfile="$2"
+            local repository
+            repository="$(jq -r --arg name "$name" '.[$name]' <<< "$repositories")"
+            docker build -f "$dockerfile" -t "$repository:$image_tag" .
+            docker push "$repository:$image_tag"
+          }
+
+          build_and_push web-bff apps/web/Dockerfile
+          build_and_push identity-tenant services/identity-tenant/Dockerfile
+          build_and_push store-config services/store-config/Dockerfile
+          build_and_push service-registry services/service-registry/Dockerfile
+
+      - name: Temporarily open the EKS API to this runner
+        id: eks-access
+        shell: bash
+        run: |
+          set -euo pipefail
+          cluster="$(jq -r '.eks_cluster_name.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          runner_ip="$(curl -4fsS https://checkip.amazonaws.com | tr -d '\r\n')"
+          runner_cidr="$runner_ip/32"
+          echo "EKS_CLUSTER_NAME=$cluster" >> "$GITHUB_ENV"
+          echo 'EKS_API_ACCESS_OPENED=true' >> "$GITHUB_ENV"
+          update_config="$(jq -cn --arg cidr "$runner_cidr" '{endpointPublicAccess:true,endpointPrivateAccess:true,publicAccessCidrs:[$cidr]}')"
+          update_id="$(aws eks update-cluster-config --name "$cluster" --resources-vpc-config "$update_config" --query 'update.id' --output text)"
+          for attempt in $(seq 1 60); do
+            status="$(aws eks describe-update --name "$cluster" --update-id "$update_id" --query 'update.status' --output text)"
+            [[ "$status" == 'Successful' ]] && break
+            [[ "$status" == 'Failed' || "$status" == 'Cancelled' ]] && { echo "EKS access update ended with $status." >&2; exit 1; }
+            sleep 10
+          done
+          [[ "$status" == 'Successful' ]] || { echo 'Timed out waiting for EKS API access update.' >&2; exit 1; }
+
+      - name: Deploy workloads and configure Keycloak
+        shell: bash
+        env:
+          QA_KEYCLOAK_ADMIN_USERNAME: ${{ secrets.QA_KEYCLOAK_ADMIN_USERNAME }}
+          QA_KEYCLOAK_ADMIN_PASSWORD: ${{ secrets.QA_KEYCLOAK_ADMIN_PASSWORD }}
+          QA_WEB_CLIENT_SECRET: ${{ secrets.QA_WEB_CLIENT_SECRET }}
+          QA_IDENTITY_CLIENT_SECRET: ${{ secrets.QA_IDENTITY_CLIENT_SECRET }}
+          QA_KEYCLOAK_DB_PASSWORD: ${{ secrets.QA_KEYCLOAK_DB_PASSWORD }}
+          QA_IDENTITY_DB_PASSWORD: ${{ secrets.QA_IDENTITY_DB_PASSWORD }}
+          QA_IDENTITY_MIGRATION_PASSWORD: ${{ secrets.QA_IDENTITY_MIGRATION_PASSWORD }}
+          QA_STORE_DB_PASSWORD: ${{ secrets.QA_STORE_DB_PASSWORD }}
+          QA_STORE_MIGRATION_PASSWORD: ${{ secrets.QA_STORE_MIGRATION_PASSWORD }}
+          QA_TEST_USER_PASSWORD: ${{ secrets.QA_TEST_USER_PASSWORD }}
+        run: |
+          set -euo pipefail
+          cluster="$EKS_CLUSTER_NAME"
+          kubectl_version="v1.36.0"
+          curl -fsSLo "$RUNNER_TEMP/kubectl" "https://dl.k8s.io/release/$kubectl_version/bin/linux/amd64/kubectl"
+          mkdir -p "$RUNNER_TEMP/kubectl-bin"
+          install -m 0755 "$RUNNER_TEMP/kubectl" "$RUNNER_TEMP/kubectl-bin/kubectl"
+          export PATH="$RUNNER_TEMP/kubectl-bin:$PATH"
+          echo "$RUNNER_TEMP/kubectl-bin" >> "$GITHUB_PATH"
+          kubectl version --client=true
+          aws eks update-kubeconfig --name "$cluster" --region "$AWS_REGION"
+          echo 'EKS_KUBECTL_READY=true' >> "$GITHUB_ENV"
+          kubectl apply -f infra/kubernetes/qa/namespace.yaml
+
+          keycloak_host="$(jq -r '.keycloak_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          identity_host="$(jq -r '.identity_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          store_host="$(jq -r '.store_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          kubectl create configmap qa-keycloak-config -n vengaveci-qa \
+            --from-literal=KC_DB=postgres \
+            --from-literal=KC_DB_URL="jdbc:postgresql://$keycloak_host:5432/keycloak" \
+            --from-literal=KC_DB_USERNAME=keycloak_app \
+            --from-literal=KC_HOSTNAME="https://$QA_HOSTNAME" \
+            --from-literal=KC_PROXY_HEADERS=xforwarded \
+            --from-literal=KC_HTTP_ENABLED=true \
+            --from-literal=KC_HEALTH_ENABLED=true \
+            --from-literal=KC_METRICS_ENABLED=true \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl create configmap qa-common-config -n vengaveci-qa \
+            --from-literal=KEYCLOAK_ISSUER_URI="https://$QA_HOSTNAME/realms/vengaveci" \
+            --from-literal=KEYCLOAK_JWK_SET_URI=http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs \
+            --from-literal=KEYCLOAK_SERVER_BASE_URI=http://keycloak:8080 \
+            --from-literal=KEYCLOAK_ADMIN_CLIENT_ID=identity-tenant \
+            --from-literal=EUREKA_SERVER_URL=http://service-registry:8761/eureka/ \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl create configmap qa-identity-config -n vengaveci-qa \
+            --from-literal=DB_URL="jdbc:postgresql://$identity_host:5432/identity" \
+            --from-literal=DB_USERNAME=identity_app \
+            --from-literal=DB_MIGRATION_USERNAME=identity_migrator \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap qa-store-config -n vengaveci-qa \
+            --from-literal=DB_URL="jdbc:postgresql://$store_host:5432/store" \
+            --from-literal=DB_USERNAME=store_app \
+            --from-literal=DB_MIGRATION_USERNAME=store_migrator \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap qa-web-config -n vengaveci-qa \
+            --from-literal=BFF_HOST=0.0.0.0 \
+            --from-literal=BFF_PORT=5174 \
+            --from-literal=WEB_ORIGIN="https://$QA_HOSTNAME" \
+            --from-literal=KEYCLOAK_ISSUER_URI="https://$QA_HOSTNAME/realms/vengaveci" \
+            --from-literal=KEYCLOAK_BACKCHANNEL_ISSUER_URI=http://keycloak:8080/realms/vengaveci \
+            --from-literal=KEYCLOAK_WEB_CLIENT_ID=web \
+            --from-literal=IDENTITY_SERVICE_URL=http://identity-tenant:8081 \
+            --from-literal=STORE_SERVICE_URL=http://store-config:8082 \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap qa-database-config -n vengaveci-qa \
+            --from-literal=KEYCLOAK_DB_HOST="$keycloak_host" \
+            --from-literal=IDENTITY_DB_HOST="$identity_host" \
+            --from-literal=STORE_DB_HOST="$store_host" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap qa-keycloak-bootstrap-config -n vengaveci-qa \
+            --from-literal=QA_HOSTNAME="$QA_HOSTNAME" \
+            --from-literal=QA_TEST_USERNAME="$QA_TEST_USERNAME" \
+            --from-literal=QA_TEST_EMAIL="$QA_TEST_EMAIL" \
+            --from-literal=KEYCLOAK_INTERNAL_URL=http://keycloak:8080 \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          jq --arg hostname "$QA_HOSTNAME" '.registrationAllowed = false | .clients |= map(if .clientId == "web" then .redirectUris = ["https://" + $hostname + "/auth/callback"] | .webOrigins = ["https://" + $hostname] else . end)' \
+            infra/keycloak/realm-export.json > "$RUNNER_TEMP/realm-qa.json"
+          kubectl create configmap qa-keycloak-realm -n vengaveci-qa \
+            --from-file=realm.json="$RUNNER_TEMP/realm-qa.json" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap qa-database-bootstrap-scripts -n vengaveci-qa \
+            --from-file=bootstrap-database-users.sh=infra/kubernetes/qa/bootstrap-database-users.sh \
+            --from-file=bootstrap-app-role.sql=infra/kubernetes/qa/bootstrap-app-role.sql \
+            --from-file=bootstrap-keycloak-role.sql=infra/kubernetes/qa/bootstrap-keycloak-role.sql \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap qa-keycloak-bootstrap-script -n vengaveci-qa \
+            --from-file=bootstrap-keycloak.py=infra/kubernetes/qa/bootstrap-keycloak.py \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          keycloak_admin_arn="$(jq -r '.keycloak_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          identity_admin_arn="$(jq -r '.identity_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          store_admin_arn="$(jq -r '.store_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          keycloak_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$keycloak_admin_arn" --query SecretString --output text)"
+          identity_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$identity_admin_arn" --query SecretString --output text)"
+          store_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$store_admin_arn" --query SecretString --output text)"
+          keycloak_admin_db_user="$(jq -r .username <<< "$keycloak_admin_secret")"
+          keycloak_admin_db_password="$(jq -r .password <<< "$keycloak_admin_secret")"
+          identity_admin_db_user="$(jq -r .username <<< "$identity_admin_secret")"
+          identity_admin_db_password="$(jq -r .password <<< "$identity_admin_secret")"
+          store_admin_db_user="$(jq -r .username <<< "$store_admin_secret")"
+          store_admin_db_password="$(jq -r .password <<< "$store_admin_secret")"
+          for value in "$keycloak_admin_db_password" "$identity_admin_db_password" "$store_admin_db_password"; do
+            echo "::add-mask::$value"
+          done
+
+          kubectl create secret generic qa-app-secrets -n vengaveci-qa \
+            --from-literal=QA_KEYCLOAK_ADMIN_USERNAME="$QA_KEYCLOAK_ADMIN_USERNAME" \
+            --from-literal=QA_KEYCLOAK_ADMIN_PASSWORD="$QA_KEYCLOAK_ADMIN_PASSWORD" \
+            --from-literal=QA_WEB_CLIENT_SECRET="$QA_WEB_CLIENT_SECRET" \
+            --from-literal=QA_IDENTITY_CLIENT_SECRET="$QA_IDENTITY_CLIENT_SECRET" \
+            --from-literal=QA_TEST_USER_PASSWORD="$QA_TEST_USER_PASSWORD" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic qa-db-app-passwords -n vengaveci-qa \
+            --from-literal=QA_KEYCLOAK_DB_PASSWORD="$QA_KEYCLOAK_DB_PASSWORD" \
+            --from-literal=QA_IDENTITY_DB_PASSWORD="$QA_IDENTITY_DB_PASSWORD" \
+            --from-literal=QA_IDENTITY_MIGRATION_PASSWORD="$QA_IDENTITY_MIGRATION_PASSWORD" \
+            --from-literal=QA_STORE_DB_PASSWORD="$QA_STORE_DB_PASSWORD" \
+            --from-literal=QA_STORE_MIGRATION_PASSWORD="$QA_STORE_MIGRATION_PASSWORD" \
+            --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create secret generic qa-db-admin-bootstrap -n vengaveci-qa \
+            --from-literal=KEYCLOAK_DB_ADMIN_USERNAME="$keycloak_admin_db_user" \
+            --from-literal=KEYCLOAK_DB_ADMIN_PASSWORD="$keycloak_admin_db_password" \
+            --from-literal=IDENTITY_DB_ADMIN_USERNAME="$identity_admin_db_user" \
+            --from-literal=IDENTITY_DB_ADMIN_PASSWORD="$identity_admin_db_password" \
+            --from-literal=STORE_DB_ADMIN_USERNAME="$store_admin_db_user" \
+            --from-literal=STORE_DB_ADMIN_PASSWORD="$store_admin_db_password" \
+            --dry-run=client -o yaml | kubectl apply -f -
+
+          kubectl delete job qa-database-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
+          kubectl apply -f infra/kubernetes/qa/database-bootstrap-job.yaml
+          kubectl wait --for=condition=complete job/qa-database-bootstrap -n vengaveci-qa --timeout=15m
+          kubectl delete secret qa-db-admin-bootstrap -n vengaveci-qa --wait=true
+
+          repositories="$(jq -r '.ecr_repository_urls.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          image_tag="$IMAGE_TAG"
+          export SERVICE_REGISTRY_IMAGE="$(jq -r '."service-registry"' <<< "$repositories"):$image_tag"
+          export IDENTITY_IMAGE="$(jq -r '."identity-tenant"' <<< "$repositories"):$image_tag"
+          export STORE_IMAGE="$(jq -r '."store-config"' <<< "$repositories"):$image_tag"
+          export WEB_IMAGE="$(jq -r '."web-bff"' <<< "$repositories"):$image_tag"
+          envsubst '${SERVICE_REGISTRY_IMAGE} ${IDENTITY_IMAGE} ${STORE_IMAGE} ${WEB_IMAGE}' \
+            < infra/kubernetes/qa/workloads.yaml > "$RUNNER_TEMP/workloads.yaml"
+          kubectl apply -f "$RUNNER_TEMP/workloads.yaml"
+
+          for deployment in service-registry keycloak identity-tenant store-config web-bff; do
+            kubectl rollout status "deployment/$deployment" -n vengaveci-qa --timeout=15m
+          done
+
+          kubectl delete job qa-keycloak-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
+          kubectl apply -f infra/kubernetes/qa/keycloak-bootstrap-job.yaml
+          kubectl wait --for=condition=complete job/qa-keycloak-bootstrap -n vengaveci-qa --timeout=10m
+          kubectl rollout restart deployment/web-bff -n vengaveci-qa
+          kubectl rollout status deployment/web-bff -n vengaveci-qa --timeout=10m
+
+          api_target="$(jq -r '.api_gateway_domain_target.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/healthz"
+          discovery="$(curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/realms/vengaveci/.well-known/openid-configuration")"
+          expected_issuer="https://$QA_HOSTNAME/realms/vengaveci"
+          [[ "$(jq -r .issuer <<< "$discovery")" == "$expected_issuer" ]]
+          login_redirect="$(curl --fail --silent --show-error --output /dev/null --write-out '%{redirect_url}' --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/auth/login")"
+          [[ "$login_redirect" == "https://$QA_HOSTNAME/realms/vengaveci/protocol/openid-connect/auth?"* ]]
+          echo "QA edge health, Keycloak issuer, and login redirect checks passed."
+          echo "Create Dynv6 CNAME: qa -> $api_target"
+
+      - name: Remove temporary database bootstrap credentials
+        if: always() && env.EKS_CLUSTER_NAME != '' && env.EKS_KUBECTL_READY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+          kubectl delete secret qa-db-admin-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
+
+      - name: Close public EKS API access
+        if: always() && env.EKS_CLUSTER_NAME != '' && env.EKS_API_ACCESS_OPENED == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          update_config='{"endpointPublicAccess":false,"endpointPrivateAccess":true}'
+          update_id="$(aws eks update-cluster-config --name "$EKS_CLUSTER_NAME" --resources-vpc-config "$update_config" --query 'update.id' --output text)"
+          for attempt in $(seq 1 60); do
+            status="$(aws eks describe-update --name "$EKS_CLUSTER_NAME" --update-id "$update_id" --query 'update.status' --output text)"
+            [[ "$status" == 'Successful' ]] && break
+            [[ "$status" == 'Failed' || "$status" == 'Cancelled' ]] && { echo "Closing EKS API access ended with $status." >&2; exit 1; }
+            sleep 10
+          done
+          [[ "$status" == 'Successful' ]] || { echo 'Timed out waiting to close public EKS API access.' >&2; exit 1; }

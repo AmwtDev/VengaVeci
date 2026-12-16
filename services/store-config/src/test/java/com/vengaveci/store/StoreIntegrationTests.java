@@ -80,7 +80,7 @@ class StoreIntegrationTests {
 					"/opt/keycloak/data/import/realm-export.json")
 			.withCommand("start-dev", "--import-realm")
 			.withExposedPorts(8080)
-			.withStartupTimeout(java.time.Duration.ofMinutes(6));
+			.withStartupTimeout(java.time.Duration.ofMinutes(10));
 
 	private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
 	private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();

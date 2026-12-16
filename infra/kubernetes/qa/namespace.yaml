@@ -1,0 +1,7 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: vengaveci-qa
+  labels:
+    app.kubernetes.io/part-of: vengaveci
+    environment: qa

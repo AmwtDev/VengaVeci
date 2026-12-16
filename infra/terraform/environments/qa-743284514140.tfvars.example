@@ -1,7 +1,6 @@
-account_id          = "743284514140"
+account_id          = "000000000000"
 region              = "us-east-1"
 environment         = "qa"
 eks_role_name       = "LabRole"
-qa_hostname         = "qa.testint.vengaveci.com"
-acm_certificate_arn = "arn:aws:acm:us-east-1:743284514140:certificate/replace-with-issued-certificate-id"
-eks_api_cidrs       = ["203.0.113.1/32"]
+qa_hostname         = "qa.vengaveci-qa.dns.army"
+acm_certificate_arn = "arn:aws:acm:us-east-1:000000000000:certificate/replace-with-issued-wildcard-certificate-id"

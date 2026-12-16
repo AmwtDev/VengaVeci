@@ -18,9 +18,9 @@ all errors follow the shared DEC-37 format.
 ## Configuration
 
 Supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KEYCLOAK_ISSUER_URI`,
-`KEYCLOAK_JWK_SET_URI`, `CONFIG_SERVER_URL`, and `EUREKA_SERVER_URL` through
-the environment or Config Server. No endpoint or credential values are
-embedded in the production configuration.
+`KEYCLOAK_JWK_SET_URI`, and `EUREKA_SERVER_URL` through the environment.
+Config Server is not enabled in the QA deployment. No endpoint or credential
+values are embedded in the production configuration.
 
 Actuator exposes liveness and readiness probes; readiness includes the
 database health check.

@@ -21,8 +21,9 @@ and the `vengaveci-api` audience.
 
 ## Configuration
 
-Provide configuration by environment variable or the Config Server; no
-credential or service URL is stored in this module.
+Provide configuration through environment variables; no credential or service
+URL is stored in this module. Config Server integration is not enabled in the
+QA deployment.
 
 | Variable | Purpose |
 | --- | --- |

@@ -1,14 +1,16 @@
 spring:
   application:
     name: store-config
-  config:
-    import: "optional:configserver:${CONFIG_SERVER_URL:}"
   datasource:
     url: ${DB_URL}
     username: ${DB_USERNAME}
     password: ${DB_PASSWORD}
   flyway:
     locations: classpath:db/migration
+    user: ${DB_MIGRATION_USERNAME:${DB_USERNAME}}
+    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD}}
+    placeholders:
+      service_db_user: ${DB_USERNAME}
   security:
     oauth2:
       resourceserver:

@@ -15,8 +15,7 @@ resource "aws_eks_cluster" "qa" {
   vpc_config {
     subnet_ids              = module.network.private_subnet_ids
     endpoint_private_access = true
-    endpoint_public_access  = true
-    public_access_cidrs     = var.eks_api_cidrs
+    endpoint_public_access  = false
   }
 
   depends_on = [module.network]

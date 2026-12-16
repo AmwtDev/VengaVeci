@@ -5,6 +5,7 @@ COPY package.json package-lock.json ./
 COPY apps/web/package.json ./apps/web/package.json
 COPY services/identity-tenant/package.json ./services/identity-tenant/package.json
 COPY services/store-config/package.json ./services/store-config/package.json
+COPY services/service-registry/package.json ./services/service-registry/package.json
 RUN npm ci --workspace @vengaveci/web --include-workspace-root=false
 
 COPY apps/web ./apps/web
