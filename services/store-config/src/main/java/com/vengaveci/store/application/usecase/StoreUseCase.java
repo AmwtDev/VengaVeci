@@ -7,6 +7,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import com.vengaveci.store.application.exception.StoreAccessDeniedException;
 import com.vengaveci.store.application.exception.StoreNotFoundException;
+import com.vengaveci.store.application.policy.StoreAccessPolicy;
 import com.vengaveci.store.application.port.out.StoreRepository;
 import com.vengaveci.store.domain.Store;
 import com.vengaveci.store.domain.StoreOperation;
@@ -57,7 +58,7 @@ public class StoreUseCase {
 
 	private Store storeForTenant(UUID storeId, UUID tenantId, StoreOperation operation) {
 		Store store = storeRepository.findById(storeId).orElseThrow(StoreNotFoundException::new);
-		if (!store.tenantId().equals(tenantId)) {
+		if (!StoreAccessPolicy.belongsToTenant(store, tenantId)) {
 			throw new StoreAccessDeniedException(storeId, tenantId, store.tenantId(), operation);
 		}
 		return store;

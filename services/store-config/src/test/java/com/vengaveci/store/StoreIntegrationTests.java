@@ -62,6 +62,12 @@ class StoreIntegrationTests {
 	private static final String OWNER_B_PASSWORD = "owner-b-password";
 	private static final String CASHIER_USERNAME = "cashier-a";
 	private static final String CASHIER_PASSWORD = "cashier-a-password";
+	private static final String ADMIN_SAAS_USERNAME = "admin-saas";
+	private static final String ADMIN_SAAS_PASSWORD = "admin-saas-password";
+	private static final String CUSTOMER_USERNAME = "customer";
+	private static final String CUSTOMER_PASSWORD = "customer-password";
+	private static final String NO_ROLE_USERNAME = "no-role";
+	private static final String NO_ROLE_PASSWORD = "no-role-password";
 	private static final String NO_TENANT_USERNAME = "owner-no-tenant";
 	private static final String NO_TENANT_PASSWORD = "owner-no-tenant-password";
 	private static final String MALFORMED_TENANT_USERNAME = "owner-malformed-tenant";
@@ -94,7 +100,7 @@ class StoreIntegrationTests {
 	private static String issuerUri;
 	private static String ownerAToken;
 	private static String ownerBToken;
-	private static String cashierToken;
+	private static Map<String, String> forbiddenTokens;
 	private static String wrongAudienceToken;
 	private static String noTenantToken;
 	private static String malformedTenantToken;
@@ -136,7 +142,11 @@ class StoreIntegrationTests {
 		configureKeycloakUsersAndClient();
 		ownerAToken = token(OWNER_A_USERNAME, OWNER_A_PASSWORD);
 		ownerBToken = token(OWNER_B_USERNAME, OWNER_B_PASSWORD);
-		cashierToken = token(CASHIER_USERNAME, CASHIER_PASSWORD);
+		forbiddenTokens = Map.of(
+				"CASHIER", token(CASHIER_USERNAME, CASHIER_PASSWORD),
+				"ADMIN_SAAS", token(ADMIN_SAAS_USERNAME, ADMIN_SAAS_PASSWORD),
+				"CUSTOMER", token(CUSTOMER_USERNAME, CUSTOMER_PASSWORD),
+				"no role", token(NO_ROLE_USERNAME, NO_ROLE_PASSWORD));
 		noTenantToken = token(NO_TENANT_USERNAME, NO_TENANT_PASSWORD);
 		malformedTenantToken = token(MALFORMED_TENANT_USERNAME, MALFORMED_TENANT_PASSWORD);
 		wrongAudienceToken = token(
@@ -152,7 +162,6 @@ class StoreIntegrationTests {
 		assertTrue(java.nio.file.Files.isRegularFile(REALM_EXPORT), "The realm export must exist.");
 		assertNotNull(ownerAToken, "Owner A token fixture was not initialized.");
 		assertNotNull(ownerBToken, "Owner B token fixture was not initialized.");
-		assertNotNull(cashierToken, "Cashier token fixture was not initialized.");
 		assertNotNull(wrongAudienceToken, "Wrong-audience token fixture was not initialized.");
 		Map<?, ?> ownerClaims = tokenClaims(ownerAToken);
 		assertEquals(TENANT_A.toString(), ownerClaims.get("tenant_id"));
@@ -375,13 +384,23 @@ class StoreIntegrationTests {
 
 	@Test
 	@Order(5)
-	void cashierIsForbiddenFromAllOwnerOperations() {
-		for (ApiCall call : allOwnerRoutes()) {
-			ResponseEntity<Map<String, Object>> response =
-					request(call.method(), call.path(), cashierToken, call.body(), mapType());
-			assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode(), call.method() + " " + call.path());
-			assertEquals("FORBIDDEN", response.getBody().get("code"));
-		}
+	void everyRoleOtherThanOwnerIsForbiddenFromAllOwnerOperations() {
+		Map<String, Object> storeBefore = storeRow(createdStoreId);
+		int storesBefore = storeCount(TENANT_A);
+		assertEquals(Set.of("CASHIER", "ADMIN_SAAS", "CUSTOMER", "no role"), forbiddenTokens.keySet());
+
+		forbiddenTokens.forEach((role, token) -> {
+			for (ApiCall call : allOwnerRoutes()) {
+				String description = role + ": " + call.method() + " " + call.path();
+				ResponseEntity<Map<String, Object>> response =
+						request(call.method(), call.path(), token, call.body(), mapType());
+				assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode(), description);
+				assertEquals("FORBIDDEN", response.getBody().get("code"), description);
+			}
+		});
+
+		assertEquals(storeBefore, storeRow(createdStoreId));
+		assertEquals(storesBefore, storeCount(TENANT_A));
 	}
 
 	@Test
@@ -502,6 +521,9 @@ class StoreIntegrationTests {
 			createUser(adminBase, adminToken, OWNER_A_USERNAME, OWNER_A_PASSWORD, TENANT_A.toString(), "OWNER");
 			createUser(adminBase, adminToken, OWNER_B_USERNAME, OWNER_B_PASSWORD, TENANT_B.toString(), "OWNER");
 			createUser(adminBase, adminToken, CASHIER_USERNAME, CASHIER_PASSWORD, TENANT_A.toString(), "CASHIER");
+			createUser(adminBase, adminToken, ADMIN_SAAS_USERNAME, ADMIN_SAAS_PASSWORD, null, "ADMIN_SAAS");
+			createUser(adminBase, adminToken, CUSTOMER_USERNAME, CUSTOMER_PASSWORD, null, "CUSTOMER");
+			createUser(adminBase, adminToken, NO_ROLE_USERNAME, NO_ROLE_PASSWORD, TENANT_A.toString(), null);
 			createUser(adminBase, adminToken, NO_TENANT_USERNAME, NO_TENANT_PASSWORD, null, "OWNER");
 			createUser(
 					adminBase,
@@ -593,6 +615,9 @@ class StoreIntegrationTests {
 								"value", password,
 								"temporary", false))));
 		assertEquals(201, response.statusCode());
+		if (role == null) {
+			return;
+		}
 		String location = response.headers().firstValue("Location").orElseThrow();
 		String userId = location.substring(location.lastIndexOf('/') + 1);
 		HttpResponse<String> roleResponse = sendJson(

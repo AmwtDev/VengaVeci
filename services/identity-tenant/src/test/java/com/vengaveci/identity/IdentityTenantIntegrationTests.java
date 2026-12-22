@@ -99,6 +99,7 @@ class IdentityTenantIntegrationTests {
 	private static String ownerPassword;
 	private static String adminToken;
 	private static String ownerToken;
+	private static final Map<String, String> forbiddenTokens = new java.util.LinkedHashMap<>();
 	private static String wrongAudienceToken;
 	private static String keycloakBaseUrl;
 	private static String keycloakIssuerUri;
@@ -192,6 +193,27 @@ class IdentityTenantIntegrationTests {
 		assertEquals("CREATE_TENANT", audit.get("operation"));
 		assertNotNull(audit.get("target_id"));
 		assertEquals(auditCount + 1, countAudits());
+	}
+
+	@Test
+	@Order(2)
+	void everyOtherRoleAndAdminWithATenantAreForbiddenAndCreateNoTenant() throws Exception {
+		long tenantCount = countTenants();
+		for (Map.Entry<String, String> caller : forbiddenTokens.entrySet()) {
+			String correlationId = UUID.randomUUID().toString();
+			mockMvc.perform(post("/api/v1/tenants")
+							.header(HttpHeaders.AUTHORIZATION, "Bearer " + caller.getValue())
+							.header("X-Correlation-Id", correlationId)
+							.contentType(MediaType.APPLICATION_JSON)
+							.content("""
+									{"name":"Forbidden attempt","ownerEmail":"owner@example.com"}
+									"""))
+					.andExpect(result -> assertEquals(
+							403, result.getResponse().getStatus(), caller.getKey()))
+					.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+			assertEquals("CREATE_TENANT", auditByCorrelation(correlationId).get("operation"));
+		}
+		assertEquals(tenantCount, countTenants());
 	}
 
 	@Test
@@ -361,6 +383,10 @@ class IdentityTenantIntegrationTests {
 		return jdbcTemplate.queryForObject("SELECT count(*) FROM platform_audit", Long.class);
 	}
 
+	private long countTenants() {
+		return jdbcTemplate.queryForObject("SELECT count(*) FROM tenant", Long.class);
+	}
+
 	private Map<String, Object> auditByCorrelation(String correlationId) {
 		return jdbcTemplate.queryForMap(
 				"SELECT * FROM platform_audit WHERE correlation_id = ?",
@@ -397,7 +423,27 @@ class IdentityTenantIntegrationTests {
 		adminToken = getPasswordToken(client, ADMIN_USER, adminPassword);
 		ownerToken = getPasswordToken(client, OWNER_USER, ownerPassword);
 		wrongAudienceToken = getClientCredentialsToken(client, "identity-tenant", keycloakAdminClientSecret);
+		String tenantId = UUID.randomUUID().toString();
+		addForbiddenCaller(client, bootstrapToken, "CASHIER", "CASHIER", tenantId);
+		addForbiddenCaller(client, bootstrapToken, "CUSTOMER", "CUSTOMER", null);
+		addForbiddenCaller(client, bootstrapToken, "no role", null, null);
+		addForbiddenCaller(client, bootstrapToken, "ADMIN_SAAS with a tenant", "ADMIN_SAAS", tenantId);
 		infrastructurePrepared = true;
+	}
+
+	private static void addForbiddenCaller(
+			RestClient client,
+			String bootstrapToken,
+			String description,
+			String role,
+			String tenantId) {
+		String username = "forbidden-" + UUID.randomUUID();
+		String password = UUID.randomUUID().toString();
+		createUser(client, bootstrapToken, username, password, tenantId);
+		if (role != null) {
+			assignRealmRole(client, bootstrapToken, username, role);
+		}
+		forbiddenTokens.put(description, getPasswordToken(client, username, password));
 	}
 
 	private static String getBootstrapToken(RestClient client) {
