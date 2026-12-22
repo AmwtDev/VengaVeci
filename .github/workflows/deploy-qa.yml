@@ -62,12 +62,15 @@ jobs:
             QA_IDENTITY_MIGRATION_PASSWORD QA_STORE_DB_PASSWORD QA_STORE_MIGRATION_PASSWORD
             QA_TEST_USERNAME QA_TEST_EMAIL QA_TEST_USER_PASSWORD
           )
+          missing=()
           for name in "${required[@]}"; do
-            if [[ -z "${!name:-}" ]]; then
-              echo "Missing required GitHub Actions QA value: $name" >&2
-              exit 1
-            fi
+            [[ -n "${!name:-}" ]] || missing+=("$name")
           done
+          if (( ${#missing[@]} > 0 )); then
+            echo "Missing GitHub Actions values in the 'qa' environment:" >&2
+            printf '  %s\n' "${missing[@]}" >&2
+            exit 1
+          fi
           [[ "$AWS_REGION" == "us-east-1" ]] || { echo 'AWS_REGION must be us-east-1.' >&2; exit 1; }
           [[ "$AWS_ACCOUNT_ID" =~ ^[0-9]{12}$ ]] || { echo 'AWS_ACCOUNT_ID must be the 12-digit account ID for the active Academy session.' >&2; exit 1; }
           [[ "$TF_STATE_BUCKET" =~ ^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$ && "$TF_STATE_BUCKET" != *..* ]] || { echo 'TF_STATE_BUCKET must be a valid lowercase S3 bucket name.' >&2; exit 1; }
@@ -203,7 +206,7 @@ jobs:
             --from-literal=KC_DB=postgres \
             --from-literal=KC_DB_URL="jdbc:postgresql://$keycloak_host:5432/keycloak" \
             --from-literal=KC_DB_USERNAME=keycloak_app \
-            --from-literal=KC_HOSTNAME="https://$QA_HOSTNAME" \
+            --from-literal=KC_HOSTNAME_URL="https://$QA_HOSTNAME" \
             --from-literal=KC_PROXY_HEADERS=xforwarded \
             --from-literal=KC_HTTP_ENABLED=true \
             --from-literal=KC_HEALTH_ENABLED=true \
@@ -335,7 +338,8 @@ jobs:
           [[ "$(jq -r .issuer <<< "$discovery")" == "$expected_issuer" ]]
           login_redirect="$(curl --fail --silent --show-error --output /dev/null --write-out '%{redirect_url}' --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/auth/login")"
           [[ "$login_redirect" == "https://$QA_HOSTNAME/realms/vengaveci/protocol/openid-connect/auth?"* ]]
-          echo "QA edge health, Keycloak issuer, and login redirect checks passed."
+          curl --fail --silent --show-error --output /dev/null --connect-to "$QA_HOSTNAME:443:$api_target:443" "$login_redirect"
+          echo "QA edge health, Keycloak issuer, login redirect, and login page checks passed."
           echo "Create Dynv6 CNAME: qa -> $api_target"
 
       - name: Remove temporary database bootstrap credentials

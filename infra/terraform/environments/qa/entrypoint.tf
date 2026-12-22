@@ -2,7 +2,6 @@ resource "aws_security_group" "apigw_vpc_link" {
   name        = "vengaveci-${var.environment}-apigw-link"
   description = "Private API Gateway link to the internal application ALB."
   vpc_id      = module.network.vpc_id
-  egress      = []
 
   tags = {
     Name = "vengaveci-${var.environment}-apigw-link"

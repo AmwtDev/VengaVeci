@@ -23,17 +23,21 @@ spec:
           env:
             - name: JAVA_TOOL_OPTIONS
               value: -XX:MaxRAMPercentage=70
+          startupProbe:
+            httpGet:
+              path: /actuator/health
+              port: 8761
+            periodSeconds: 10
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /actuator/health
               port: 8761
-            initialDelaySeconds: 20
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /actuator/health
               port: 8761
-            initialDelaySeconds: 45
             periodSeconds: 20
           resources:
             requests:
@@ -78,8 +82,6 @@ spec:
           ports:
             - name: http
               containerPort: 8080
-            - name: management
-              containerPort: 9000
           envFrom:
             - configMapRef:
                 name: qa-keycloak-config
@@ -107,18 +109,18 @@ spec:
           startupProbe:
             httpGet:
               path: /health/ready
-              port: 9000
+              port: 8080
             periodSeconds: 10
             failureThreshold: 60
           readinessProbe:
             httpGet:
               path: /health/ready
-              port: 9000
+              port: 8080
             periodSeconds: 10
           livenessProbe:
             httpGet:
               path: /health/live
-              port: 9000
+              port: 8080
             periodSeconds: 20
           resources:
             requests:
@@ -194,6 +196,12 @@ spec:
                   key: QA_IDENTITY_CLIENT_SECRET
             - name: JAVA_TOOL_OPTIONS
               value: -XX:MaxRAMPercentage=70
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8081
+            periodSeconds: 10
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
@@ -268,6 +276,12 @@ spec:
                   key: QA_STORE_MIGRATION_PASSWORD
             - name: JAVA_TOOL_OPTIONS
               value: -XX:MaxRAMPercentage=70
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8082
+            periodSeconds: 10
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /actuator/health/readiness
