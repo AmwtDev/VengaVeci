@@ -4,7 +4,6 @@ import java.time.Instant;
 import java.util.UUID;
 
 import org.springframework.http.HttpStatus;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.oauth2.jwt.Jwt;
@@ -31,9 +30,11 @@ import jakarta.validation.constraints.Size;
 public class StoreController {
 
 	private final StoreUseCase storeUseCase;
+	private final CallerTenantResolver callerTenant;
 
-	public StoreController(StoreUseCase storeUseCase) {
+	public StoreController(StoreUseCase storeUseCase, CallerTenantResolver callerTenant) {
 		this.storeUseCase = storeUseCase;
+		this.callerTenant = callerTenant;
 	}
 
 	@PostMapping
@@ -42,7 +43,7 @@ public class StoreController {
 			@Valid @RequestBody CreateStoreRequest request,
 			@AuthenticationPrincipal Jwt jwt) {
 		return StoreResponse.from(storeUseCase.create(
-				tenantId(jwt),
+				callerTenant.resolve(jwt),
 				request.commercialName(),
 				request.city(),
 				request.neighborhood(),
@@ -54,7 +55,7 @@ public class StoreController {
 	public StoreResponse getStore(
 			@PathVariable UUID storeId,
 			@AuthenticationPrincipal Jwt jwt) {
-		return StoreResponse.from(storeUseCase.get(storeId, tenantId(jwt)));
+		return StoreResponse.from(storeUseCase.get(storeId, callerTenant.resolve(jwt)));
 	}
 
 	@PatchMapping("/{storeId}")
@@ -64,7 +65,7 @@ public class StoreController {
 			@AuthenticationPrincipal Jwt jwt) {
 		return StoreResponse.from(storeUseCase.update(
 				storeId,
-				tenantId(jwt),
+				callerTenant.resolve(jwt),
 				new StorePatch(
 						request.commercialName(),
 						request.city(),
@@ -77,19 +78,7 @@ public class StoreController {
 	public StoreActivationResponse activateStore(
 			@PathVariable UUID storeId,
 			@AuthenticationPrincipal Jwt jwt) {
-		return StoreActivationResponse.from(storeUseCase.activate(storeId, tenantId(jwt)));
-	}
-
-	private static UUID tenantId(Jwt jwt) {
-		try {
-			String tenantId = jwt.getClaimAsString("tenant_id");
-			if (tenantId == null || tenantId.isBlank()) {
-				throw new IllegalArgumentException("The tenant claim is required.");
-			}
-			return UUID.fromString(tenantId);
-		} catch (IllegalArgumentException exception) {
-			throw new AccessDeniedException("The caller's role or tenant does not allow the operation.");
-		}
+		return StoreActivationResponse.from(storeUseCase.activate(storeId, callerTenant.resolve(jwt)));
 	}
 
 	public record CreateStoreRequest(
