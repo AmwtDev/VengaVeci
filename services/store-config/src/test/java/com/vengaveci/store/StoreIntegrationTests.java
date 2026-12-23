@@ -16,6 +16,7 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,6 +24,7 @@ import org.junit.jupiter.api.MethodOrderer.OrderAnnotation;
 import org.junit.jupiter.api.Order;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestMethodOrder;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.system.CapturedOutput;
 import org.springframework.boot.test.system.OutputCaptureExtension;
@@ -32,6 +34,7 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.annotation.DirtiesContext;
@@ -59,6 +62,10 @@ class StoreIntegrationTests {
 	private static final String OWNER_B_PASSWORD = "owner-b-password";
 	private static final String CASHIER_USERNAME = "cashier-a";
 	private static final String CASHIER_PASSWORD = "cashier-a-password";
+	private static final String NO_TENANT_USERNAME = "owner-no-tenant";
+	private static final String NO_TENANT_PASSWORD = "owner-no-tenant-password";
+	private static final String MALFORMED_TENANT_USERNAME = "owner-malformed-tenant";
+	private static final String MALFORMED_TENANT_PASSWORD = "owner-malformed-tenant-password";
 	private static final UUID TENANT_A = UUID.randomUUID();
 	private static final UUID TENANT_B = UUID.randomUUID();
 	private static final String REALM = "vengaveci";
@@ -89,10 +96,15 @@ class StoreIntegrationTests {
 	private static String ownerBToken;
 	private static String cashierToken;
 	private static String wrongAudienceToken;
+	private static String noTenantToken;
+	private static String malformedTenantToken;
 	private static UUID createdStoreId;
 
 	@LocalServerPort
 	private int port;
+
+	@Autowired
+	private JdbcTemplate jdbcTemplate;
 
 	@AfterAll
 	static void stopContainers() {
@@ -125,6 +137,8 @@ class StoreIntegrationTests {
 		ownerAToken = token(OWNER_A_USERNAME, OWNER_A_PASSWORD);
 		ownerBToken = token(OWNER_B_USERNAME, OWNER_B_PASSWORD);
 		cashierToken = token(CASHIER_USERNAME, CASHIER_PASSWORD);
+		noTenantToken = token(NO_TENANT_USERNAME, NO_TENANT_PASSWORD);
+		malformedTenantToken = token(MALFORMED_TENANT_USERNAME, MALFORMED_TENANT_PASSWORD);
 		wrongAudienceToken = token(
 				OWNER_A_USERNAME,
 				OWNER_A_PASSWORD,
@@ -246,33 +260,59 @@ class StoreIntegrationTests {
 
 	@Test
 	@Order(4)
-	void ownerCannotAccessAnotherTenantsStoreAndMissingStoreIsNotFound() {
-		ResponseEntity<Map<String, Object>> crossTenantGet = request(
-				HttpMethod.GET,
-				"/api/v1/owner/stores/" + createdStoreId,
-				ownerBToken,
-				null,
-				mapType());
-		assertEquals(HttpStatus.FORBIDDEN, crossTenantGet.getStatusCode());
-		assertEquals("FORBIDDEN", crossTenantGet.getBody().get("code"));
-		assertErrorShape(crossTenantGet.getBody());
-
-		ResponseEntity<Map<String, Object>> crossTenantPatch = request(
-				HttpMethod.PATCH,
-				"/api/v1/owner/stores/" + createdStoreId,
-				ownerBToken,
-				Map.of("commercialName", "No autorizado"),
-				mapType());
-		assertEquals(HttpStatus.FORBIDDEN, crossTenantPatch.getStatusCode());
-
-		ResponseEntity<Map<String, Object>> ownerStoreAfterDeniedPatch = request(
-				HttpMethod.GET,
-				"/api/v1/owner/stores/" + createdStoreId,
+	void storeOfTenantA_isNotReachable_withTenantBToken_onAnyStoreRoute() {
+		String itemPath = "/api/v1/owner/stores/" + createdStoreId;
+		String draftStoreId = (String) request(
+				HttpMethod.POST,
+				"/api/v1/owner/stores",
 				ownerAToken,
-				null,
-				mapType());
-		assertEquals("Tienda Centro Actualizada", ownerStoreAfterDeniedPatch.getBody().get("commercialName"));
+				Map.of(
+						"commercialName", "Tienda Borrador",
+						"city", "Quito",
+						"neighborhood", "Centro",
+						"openingHours", "09:00-17:00"),
+				mapType()).getBody().get("storeId");
+		String draftPath = "/api/v1/owner/stores/" + draftStoreId;
+		Map<String, ApiCall> callsByOperation = Map.of(
+				"READ_STORE", new ApiCall(HttpMethod.GET, itemPath, null),
+				"UPDATE_STORE", new ApiCall(HttpMethod.PATCH, itemPath, Map.of("commercialName", "No autorizado")),
+				"ACTIVATE_STORE", new ApiCall(HttpMethod.POST, draftPath + "/activation", null));
+		Map<String, Object> storeBefore = storeRow(createdStoreId);
+		Map<String, Object> draftBefore = storeRow(UUID.fromString(draftStoreId));
 
+		callsByOperation.forEach((operation, call) -> {
+			ResponseEntity<Map<String, Object>> response =
+					request(call.method(), call.path(), ownerBToken, call.body(), mapType());
+			assertEquals(HttpStatus.FORBIDDEN, response.getStatusCode(), operation);
+			assertEquals("FORBIDDEN", response.getBody().get("code"));
+			assertErrorShape(response.getBody());
+
+			List<Map<String, Object>> records = jdbcTemplate.queryForList(
+					"SELECT * FROM store_access_audit WHERE correlation_id = ?",
+					response.getBody().get("correlationId"));
+			assertEquals(1, records.size(), operation);
+			Map<String, Object> record = records.get(0);
+			assertEquals(
+					Set.of("id", "actor_subject", "token_tenant_id", "resource_tenant_id",
+							"store_id", "operation", "correlation_id", "occurred_at"),
+					record.keySet(),
+					"The record must not carry store content.");
+			assertEquals(tokenClaims(ownerBToken).get("sub"), record.get("actor_subject"));
+			assertEquals(TENANT_B, record.get("token_tenant_id"));
+			assertEquals(TENANT_A, record.get("resource_tenant_id"));
+			assertEquals(operation, record.get("operation"));
+			assertTrue(call.path().contains(record.get("store_id").toString()));
+			assertNotNull(record.get("occurred_at"));
+		});
+
+		assertEquals(storeBefore, storeRow(createdStoreId));
+		assertEquals(draftBefore, storeRow(UUID.fromString(draftStoreId)));
+	}
+
+	@Test
+	@Order(4)
+	void missingStoreIsNotFoundAndIsNotAudited() {
+		int auditsBefore = auditCount();
 		ResponseEntity<Map<String, Object>> missing = request(
 				HttpMethod.GET,
 				"/api/v1/owner/stores/" + UUID.randomUUID(),
@@ -282,6 +322,55 @@ class StoreIntegrationTests {
 		assertEquals(HttpStatus.NOT_FOUND, missing.getStatusCode());
 		assertEquals("NOT_FOUND", missing.getBody().get("code"));
 		assertErrorShape(missing.getBody());
+		assertEquals(auditsBefore, auditCount());
+	}
+
+	@Test
+	@Order(4)
+	void tenantInRequestBodyIsIgnoredOnCreateAndUpdate() {
+		int tenantBStoresBefore = storeCount(TENANT_B);
+		ResponseEntity<Map<String, Object>> created = request(
+				HttpMethod.POST,
+				"/api/v1/owner/stores",
+				ownerAToken,
+				Map.of(
+						"commercialName", "Tienda Tenant A",
+						"city", "Quito",
+						"neighborhood", "Centro",
+						"openingHours", "09:00-17:00",
+						"tenantId", TENANT_B.toString()),
+				mapType());
+		assertEquals(HttpStatus.CREATED, created.getStatusCode());
+		UUID storeId = UUID.fromString((String) created.getBody().get("storeId"));
+
+		ResponseEntity<Map<String, Object>> patched = request(
+				HttpMethod.PATCH,
+				"/api/v1/owner/stores/" + storeId,
+				ownerAToken,
+				Map.of("commercialName", "Tienda A", "tenantId", TENANT_B.toString()),
+				mapType());
+		assertEquals(HttpStatus.OK, patched.getStatusCode());
+
+		assertEquals(TENANT_A, storeRow(storeId).get("tenant_id"));
+		assertEquals(tenantBStoresBefore, storeCount(TENANT_B));
+	}
+
+	@Test
+	@Order(4)
+	void ownerTokenWithoutTenantIsForbiddenAndWithMalformedTenantIsUnauthorized() {
+		assertFalse(tokenClaims(noTenantToken).containsKey("tenant_id"));
+		assertEquals("not-a-uuid", tokenClaims(malformedTenantToken).get("tenant_id"));
+		for (ApiCall call : allOwnerRoutes()) {
+			assertEquals(
+					HttpStatus.FORBIDDEN,
+					request(call.method(), call.path(), noTenantToken, call.body(), mapType()).getStatusCode(),
+					call.method() + " " + call.path());
+			assertEquals(
+					HttpStatus.UNAUTHORIZED,
+					request(call.method(), call.path(), malformedTenantToken, call.body(), mapType())
+							.getStatusCode(),
+					call.method() + " " + call.path());
+		}
 	}
 
 	@Test
@@ -410,9 +499,17 @@ class StoreIntegrationTests {
 							"access.token.claim", "true",
 							"id.token.claim", "true",
 							"userinfo.token.claim", "true")));
-			createUser(adminBase, adminToken, OWNER_A_USERNAME, OWNER_A_PASSWORD, TENANT_A, "OWNER");
-			createUser(adminBase, adminToken, OWNER_B_USERNAME, OWNER_B_PASSWORD, TENANT_B, "OWNER");
-			createUser(adminBase, adminToken, CASHIER_USERNAME, CASHIER_PASSWORD, TENANT_A, "CASHIER");
+			createUser(adminBase, adminToken, OWNER_A_USERNAME, OWNER_A_PASSWORD, TENANT_A.toString(), "OWNER");
+			createUser(adminBase, adminToken, OWNER_B_USERNAME, OWNER_B_PASSWORD, TENANT_B.toString(), "OWNER");
+			createUser(adminBase, adminToken, CASHIER_USERNAME, CASHIER_PASSWORD, TENANT_A.toString(), "CASHIER");
+			createUser(adminBase, adminToken, NO_TENANT_USERNAME, NO_TENANT_PASSWORD, null, "OWNER");
+			createUser(
+					adminBase,
+					adminToken,
+					MALFORMED_TENANT_USERNAME,
+					MALFORMED_TENANT_PASSWORD,
+					"not-a-uuid",
+					"OWNER");
 		} catch (IOException | InterruptedException exception) {
 			throw new IllegalStateException("Could not configure Keycloak integration-test fixtures.", exception);
 		}
@@ -475,7 +572,7 @@ class StoreIntegrationTests {
 			String adminToken,
 			String username,
 			String password,
-			UUID tenantId,
+			String tenantId,
 			String role) throws IOException, InterruptedException {
 		HttpResponse<String> response = sendJson(
 				"POST",
@@ -488,7 +585,9 @@ class StoreIntegrationTests {
 						"lastName", username,
 						"enabled", true,
 						"emailVerified", true,
-						"attributes", Map.of("tenant_id", List.of(tenantId.toString())),
+						"attributes", tenantId == null
+								? Map.of()
+								: Map.of("tenant_id", List.of(tenantId)),
 						"credentials", List.of(Map.of(
 								"type", "password",
 								"value", password,
@@ -642,6 +741,19 @@ class StoreIntegrationTests {
 	private static ParameterizedTypeReference<Map<String, Object>> mapType() {
 		return new ParameterizedTypeReference<>() {
 		};
+	}
+
+	private Map<String, Object> storeRow(UUID storeId) {
+		return jdbcTemplate.queryForMap("SELECT * FROM store WHERE id = ?", storeId);
+	}
+
+	private int storeCount(UUID tenantId) {
+		return jdbcTemplate.queryForObject(
+				"SELECT count(*) FROM store WHERE tenant_id = ?", Integer.class, tenantId);
+	}
+
+	private int auditCount() {
+		return jdbcTemplate.queryForObject("SELECT count(*) FROM store_access_audit", Integer.class);
 	}
 
 	private List<ApiCall> allOwnerRoutes() {
