@@ -51,6 +51,18 @@ permissions required by this service.
 The Keycloak admin client is reusable by AM-34 through
 `KeycloakAdminAdapter.getAccessToken()`. Tenant creation does not call Keycloak.
 
+## Schema migrations
+
+Outside Production, the service applies pending Flyway migrations at startup
+with the migration user. With the `production` profile it applies none: it
+validates the schema with its own user and refuses to start if a migration is
+missing, altered, or newer than the code. The release pipeline must migrate
+first, and the pods do not need `DB_MIGRATION_USERNAME` or
+`DB_MIGRATION_PASSWORD`. An old version that restarts after the pipeline has
+migrated also refuses to start.
+
+The service user can read `flyway_schema_history` but not change it.
+
 ## Local startup
 
 Copy `.env.local.example` to `.env.local`, set the local Keycloak admin and
