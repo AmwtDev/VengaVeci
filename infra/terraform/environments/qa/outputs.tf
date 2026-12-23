@@ -77,3 +77,23 @@ output "store_database_secret_arn" {
   value       = aws_db_instance.store.master_user_secret[0].secret_arn
   description = "AWS-managed Secrets Manager secret for Store migration credentials."
 }
+
+output "app_secret_arn" {
+  value       = aws_secretsmanager_secret.app.arn
+  description = "Secrets Manager secret with the generated QA application, Keycloak and database role credentials."
+}
+
+output "keycloak_admin_username" {
+  value       = var.keycloak_admin_username
+  description = "Keycloak bootstrap administrator username."
+}
+
+output "qa_test_username" {
+  value       = var.qa_test_username
+  description = "Username of the QA customer login. Its password is in the app secret."
+}
+
+output "qa_test_email" {
+  value       = var.qa_test_email
+  description = "Email of the QA customer login."
+}
