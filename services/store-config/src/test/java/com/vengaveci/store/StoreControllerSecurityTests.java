@@ -25,6 +25,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import com.vengaveci.store.adapter.in.web.ApiErrorResponseWriter;
 import com.vengaveci.store.adapter.in.web.ApiExceptionHandler;
 import com.vengaveci.store.adapter.in.web.CallerTenantResolver;
+import com.vengaveci.store.adapter.in.web.StoreAccess;
 import com.vengaveci.store.adapter.in.web.StoreController;
 import com.vengaveci.store.application.exception.StoreAccessDeniedException;
 import com.vengaveci.store.application.usecase.RecordRejectedStoreAccessUseCase;
@@ -45,7 +46,8 @@ import com.vengaveci.store.domain.StoreOperation;
 		StoreSecurityConfiguration.class,
 		ApiErrorResponseWriter.class,
 		ApiExceptionHandler.class,
-		CallerTenantResolver.class
+		CallerTenantResolver.class,
+		StoreAccess.class
 })
 class StoreControllerSecurityTests {
 

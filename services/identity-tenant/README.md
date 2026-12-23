@@ -10,6 +10,9 @@ It requires the `ADMIN_SAAS` realm role and rejects tokens with a `tenant_id`
 claim. The owner email is validated but is not used to create a membership or
 send an invitation; those operations belong to AM-34.
 
+The rule lives in `TenantAccessPolicy`. The criterion-to-test mapping is in
+`docs/testing/rbac-test-matrix.md`.
+
 Tenant names are trimmed and compared case-insensitively. A successful request
 stores the tenant and its `CREATE_TENANT` audit row in the same transaction.
 Rejected requests also create one audit row. Audit rows contain only the actor,

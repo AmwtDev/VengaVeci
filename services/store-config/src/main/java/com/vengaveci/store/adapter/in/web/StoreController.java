@@ -26,7 +26,6 @@ import jakarta.validation.constraints.Size;
 
 @RestController
 @RequestMapping("/api/v1/owner/stores")
-@PreAuthorize("hasRole('OWNER')")
 public class StoreController {
 
 	private final StoreUseCase storeUseCase;
@@ -38,6 +37,7 @@ public class StoreController {
 	}
 
 	@PostMapping
+	@PreAuthorize("@storeAccess.permits(authentication, 'CREATE_STORE')")
 	@ResponseStatus(HttpStatus.CREATED)
 	public StoreResponse createStore(
 			@Valid @RequestBody CreateStoreRequest request,
@@ -52,6 +52,7 @@ public class StoreController {
 	}
 
 	@GetMapping("/{storeId}")
+	@PreAuthorize("@storeAccess.permits(authentication, 'READ_STORE')")
 	public StoreResponse getStore(
 			@PathVariable UUID storeId,
 			@AuthenticationPrincipal Jwt jwt) {
@@ -59,6 +60,7 @@ public class StoreController {
 	}
 
 	@PatchMapping("/{storeId}")
+	@PreAuthorize("@storeAccess.permits(authentication, 'UPDATE_STORE')")
 	public StoreResponse updateStore(
 			@PathVariable UUID storeId,
 			@Valid @RequestBody UpdateStoreRequest request,
@@ -75,6 +77,7 @@ public class StoreController {
 	}
 
 	@PostMapping("/{storeId}/activation")
+	@PreAuthorize("@storeAccess.permits(authentication, 'ACTIVATE_STORE')")
 	public StoreActivationResponse activateStore(
 			@PathVariable UUID storeId,
 			@AuthenticationPrincipal Jwt jwt) {

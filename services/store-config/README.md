@@ -49,6 +49,8 @@ Flyway V1 preserves the original stores and opening-hours schema.
 model while retaining legacy owner IDs and opening-hours rows. Keep applied
 migrations immutable; add a new version for schema changes.
 
-Security and error-response classes are temporarily repeated in this service
-until the shared policy from AM-13 is available; extracting them is tracked as
-technical debt.
+Role and tenant rules live in `StoreAccessPolicy`, which denies anything it does
+not list. The criterion-to-test mapping is in `docs/testing/rbac-test-matrix.md`.
+
+Security and error-response classes are repeated in both services; extracting
+them to a shared module is tracked as technical debt (OPEN-19).
