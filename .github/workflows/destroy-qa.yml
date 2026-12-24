@@ -118,5 +118,7 @@ jobs:
             terraform -chdir="$dir" apply -input=false -auto-approve -target=aws_ecr_repository.service
           fi
           terraform -chdir="$dir" destroy -input=false -auto-approve
+          # Forget the last deployed commit, so the next Deploy QA run deploys everything.
+          aws s3 rm "s3://$TF_STATE_BUCKET/vengaveci/qa/last-deployed-commit" || true
           echo "QA destroyed. The state bucket $TF_STATE_BUCKET and the assets bucket were kept."
           echo 'Run Deploy QA to bring QA back, then update the Dynv6 CNAME with the target it prints.'
