@@ -4,6 +4,12 @@ on:
   push:
     branches: [QA]
   workflow_dispatch:
+    inputs:
+      full:
+        description: 'Provision and redeploy everything, even what did not change'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: read
@@ -33,6 +39,9 @@ jobs:
     steps:
       - name: Check out QA source
         uses: actions/checkout@v4
+        with:
+          # Full history, to compare with the last successfully deployed commit.
+          fetch-depth: 0
 
       - name: Check AWS Academy credentials
         shell: bash
@@ -106,6 +115,22 @@ jobs:
             --tagging "TagSet=[{Key=Name,Value=$assets_bucket},{Key=Component,Value=application-assets},{Key=Project,Value=VengaVeci},{Key=Environment,Value=qa},{Key=ManagedBy,Value=DeployQA}]" \
             || echo '::warning::Could not tag the QA assets bucket.'
 
+      - name: Decide what to deploy
+        shell: bash
+        env:
+          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
+        run: |
+          set -euo pipefail
+          # The last successfully deployed commit is kept next to the Terraform state.
+          marker="s3://$TF_STATE_BUCKET/vengaveci/qa/last-deployed-commit"
+          echo "QA_DEPLOY_MARKER=$marker" >> "$GITHUB_ENV"
+          base="$(aws s3 cp "$marker" - 2>/dev/null | tr -d '[:space:]' || true)"
+          force_full=false
+          [[ "$FORCE_FULL" == 'true' ]] && force_full=true
+          bash scripts/ci/qa-deploy-plan.sh "$base" "$GITHUB_SHA" "$force_full" \
+            >> "$GITHUB_ENV" 2>> "$GITHUB_STEP_SUMMARY"
+          cat "$GITHUB_STEP_SUMMARY"
+
       - name: Terraform apply
         shell: bash
         run: |
@@ -116,6 +141,26 @@ jobs:
             -backend-config="region=$AWS_REGION" \
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
+          if [[ "$QA_RUN_TERRAFORM" != 'true' ]]; then
+            terraform -chdir=infra/terraform/environments/qa output -json > "$RUNNER_TEMP/qa-terraform-outputs.json"
+            if [[ -z "$(jq -r '.eks_cluster_name.value // empty' "$RUNNER_TEMP/qa-terraform-outputs.json")" ]]; then
+              echo '::warning::The Terraform state has no QA cluster, so this run provisions and deploys everything.'
+              QA_RUN_TERRAFORM=true
+              {
+                echo 'QA_DEPLOY_MODE=full'
+                echo 'QA_RUN_TERRAFORM=true'
+                echo 'QA_RUN_DB_BOOTSTRAP=true'
+                echo 'QA_RUN_KEYCLOAK_BOOTSTRAP=true'
+                echo 'QA_DEPLOY_WORKLOADS=true'
+                echo 'QA_BUILD_SERVICES=service-registry identity-tenant store-config web-bff'
+              } >> "$GITHUB_ENV"
+            fi
+          fi
+          if [[ "$QA_RUN_TERRAFORM" != 'true' ]]; then
+            echo 'No Terraform changes since the last QA deploy; reusing the current infrastructure.'
+            echo "QA_HOSTNAME=$(jq -r '.qa_hostname.value' "$RUNNER_TEMP/qa-terraform-outputs.json")" >> "$GITHUB_ENV"
+            exit 0
+          fi
           # One-time cleanup: earlier runs tried to manage the assets bucket in Terraform.
           # Reading it fails under the AWS Academy policy, so drop it from state; the bucket stays.
           for address in aws_s3_bucket.qa_assets aws_s3_bucket_public_access_block.qa_assets \
@@ -137,6 +182,12 @@ jobs:
           set -euo pipefail
           image_tag="qa-${GITHUB_SHA:0:12}-${GITHUB_RUN_ATTEMPT}"
           echo "IMAGE_TAG=$image_tag" >> "$GITHUB_ENV"
+          built="$RUNNER_TEMP/qa-built-images.json"
+          echo '{}' > "$built"
+          if [[ -z "${QA_BUILD_SERVICES// /}" ]]; then
+            echo 'No service changed since the last QA deploy; no images to build.'
+            exit 0
+          fi
           repositories="$(jq -r '.ecr_repository_urls.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
           registry="$(cut -d/ -f1 <<< "$(jq -r '."web-bff"' <<< "$repositories")")"
           aws ecr get-login-password --region "$AWS_REGION" | docker login --username AWS --password-stdin "$registry"
@@ -148,15 +199,24 @@ jobs:
             repository="$(jq -r --arg name "$name" '.[$name]' <<< "$repositories")"
             docker build -f "$dockerfile" -t "$repository:$image_tag" .
             docker push "$repository:$image_tag"
+            jq --arg name "$name" --arg image "$repository:$image_tag" '.[$name] = $image' "$built" > "$built.tmp"
+            mv "$built.tmp" "$built"
           }
 
-          build_and_push web-bff apps/web/Dockerfile
-          build_and_push identity-tenant services/identity-tenant/Dockerfile
-          build_and_push store-config services/store-config/Dockerfile
-          build_and_push service-registry services/service-registry/Dockerfile
+          for service in $QA_BUILD_SERVICES; do
+            case "$service" in
+              web-bff) build_and_push web-bff apps/web/Dockerfile ;;
+              identity-tenant) build_and_push identity-tenant services/identity-tenant/Dockerfile ;;
+              store-config) build_and_push store-config services/store-config/Dockerfile ;;
+              service-registry) build_and_push service-registry services/service-registry/Dockerfile ;;
+              *) echo "No Dockerfile is mapped for $service." >&2; exit 1 ;;
+            esac
+          done
+          echo "Built and pushed: $QA_BUILD_SERVICES"
 
       - name: Temporarily open the EKS API to this runner
         id: eks-access
+        if: env.QA_DEPLOY_WORKLOADS == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -176,6 +236,7 @@ jobs:
           [[ "$status" == 'Successful' ]] || { echo 'Timed out waiting for EKS API access update.' >&2; exit 1; }
 
       - name: Deploy workloads and configure Keycloak
+        if: env.QA_DEPLOY_WORKLOADS == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -277,22 +338,6 @@ jobs:
             --from-file=bootstrap-keycloak.py=infra/kubernetes/qa/bootstrap-keycloak.py \
             --dry-run=client -o yaml | kubectl apply -f -
 
-          keycloak_admin_arn="$(jq -r '.keycloak_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
-          identity_admin_arn="$(jq -r '.identity_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
-          store_admin_arn="$(jq -r '.store_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
-          keycloak_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$keycloak_admin_arn" --query SecretString --output text)"
-          identity_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$identity_admin_arn" --query SecretString --output text)"
-          store_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$store_admin_arn" --query SecretString --output text)"
-          keycloak_admin_db_user="$(jq -r .username <<< "$keycloak_admin_secret")"
-          keycloak_admin_db_password="$(jq -r .password <<< "$keycloak_admin_secret")"
-          identity_admin_db_user="$(jq -r .username <<< "$identity_admin_secret")"
-          identity_admin_db_password="$(jq -r .password <<< "$identity_admin_secret")"
-          store_admin_db_user="$(jq -r .username <<< "$store_admin_secret")"
-          store_admin_db_password="$(jq -r .password <<< "$store_admin_secret")"
-          for value in "$keycloak_admin_db_password" "$identity_admin_db_password" "$store_admin_db_password"; do
-            echo "::add-mask::$value"
-          done
-
           kubectl create secret generic qa-app-secrets -n vengaveci-qa \
             --from-literal=QA_KEYCLOAK_ADMIN_USERNAME="$QA_KEYCLOAK_ADMIN_USERNAME" \
             --from-literal=QA_KEYCLOAK_ADMIN_PASSWORD="$QA_KEYCLOAK_ADMIN_PASSWORD" \
@@ -307,26 +352,62 @@ jobs:
             --from-literal=QA_STORE_DB_PASSWORD="$QA_STORE_DB_PASSWORD" \
             --from-literal=QA_STORE_MIGRATION_PASSWORD="$QA_STORE_MIGRATION_PASSWORD" \
             --dry-run=client -o yaml | kubectl apply -f -
-          kubectl create secret generic qa-db-admin-bootstrap -n vengaveci-qa \
-            --from-literal=KEYCLOAK_DB_ADMIN_USERNAME="$keycloak_admin_db_user" \
-            --from-literal=KEYCLOAK_DB_ADMIN_PASSWORD="$keycloak_admin_db_password" \
-            --from-literal=IDENTITY_DB_ADMIN_USERNAME="$identity_admin_db_user" \
-            --from-literal=IDENTITY_DB_ADMIN_PASSWORD="$identity_admin_db_password" \
-            --from-literal=STORE_DB_ADMIN_USERNAME="$store_admin_db_user" \
-            --from-literal=STORE_DB_ADMIN_PASSWORD="$store_admin_db_password" \
-            --dry-run=client -o yaml | kubectl apply -f -
+          if [[ "$QA_RUN_DB_BOOTSTRAP" == 'true' ]]; then
+            keycloak_admin_arn="$(jq -r '.keycloak_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            identity_admin_arn="$(jq -r '.identity_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            store_admin_arn="$(jq -r '.store_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            keycloak_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$keycloak_admin_arn" --query SecretString --output text)"
+            identity_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$identity_admin_arn" --query SecretString --output text)"
+            store_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$store_admin_arn" --query SecretString --output text)"
+            keycloak_admin_db_user="$(jq -r .username <<< "$keycloak_admin_secret")"
+            keycloak_admin_db_password="$(jq -r .password <<< "$keycloak_admin_secret")"
+            identity_admin_db_user="$(jq -r .username <<< "$identity_admin_secret")"
+            identity_admin_db_password="$(jq -r .password <<< "$identity_admin_secret")"
+            store_admin_db_user="$(jq -r .username <<< "$store_admin_secret")"
+            store_admin_db_password="$(jq -r .password <<< "$store_admin_secret")"
+            for value in "$keycloak_admin_db_password" "$identity_admin_db_password" "$store_admin_db_password"; do
+              echo "::add-mask::$value"
+            done
 
-          kubectl delete job qa-database-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
-          kubectl apply -f infra/kubernetes/qa/database-bootstrap-job.yaml
-          kubectl wait --for=condition=complete job/qa-database-bootstrap -n vengaveci-qa --timeout=15m
-          kubectl delete secret qa-db-admin-bootstrap -n vengaveci-qa --wait=true
+            kubectl create secret generic qa-db-admin-bootstrap -n vengaveci-qa \
+              --from-literal=KEYCLOAK_DB_ADMIN_USERNAME="$keycloak_admin_db_user" \
+              --from-literal=KEYCLOAK_DB_ADMIN_PASSWORD="$keycloak_admin_db_password" \
+              --from-literal=IDENTITY_DB_ADMIN_USERNAME="$identity_admin_db_user" \
+              --from-literal=IDENTITY_DB_ADMIN_PASSWORD="$identity_admin_db_password" \
+              --from-literal=STORE_DB_ADMIN_USERNAME="$store_admin_db_user" \
+              --from-literal=STORE_DB_ADMIN_PASSWORD="$store_admin_db_password" \
+              --dry-run=client -o yaml | kubectl apply -f -
 
-          repositories="$(jq -r '.ecr_repository_urls.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
-          image_tag="$IMAGE_TAG"
-          export SERVICE_REGISTRY_IMAGE="$(jq -r '."service-registry"' <<< "$repositories"):$image_tag"
-          export IDENTITY_IMAGE="$(jq -r '."identity-tenant"' <<< "$repositories"):$image_tag"
-          export STORE_IMAGE="$(jq -r '."store-config"' <<< "$repositories"):$image_tag"
-          export WEB_IMAGE="$(jq -r '."web-bff"' <<< "$repositories"):$image_tag"
+            kubectl delete job qa-database-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
+            kubectl apply -f infra/kubernetes/qa/database-bootstrap-job.yaml
+            kubectl wait --for=condition=complete job/qa-database-bootstrap -n vengaveci-qa --timeout=15m
+            kubectl delete secret qa-db-admin-bootstrap -n vengaveci-qa --wait=true
+          else
+            echo 'Database bootstrap unchanged since the last QA deploy; skipping its job.'
+          fi
+
+          # A service that was not rebuilt keeps the image it is running now.
+          built="$RUNNER_TEMP/qa-built-images.json"
+          image_for() {
+            local name="$1" image
+            image="$(jq -r --arg name "$name" '.[$name] // empty' "$built")"
+            if [[ -z "$image" ]]; then
+              image="$(kubectl get deployment "$name" -n vengaveci-qa -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
+              if [[ -z "$image" ]]; then
+                echo "$name was not rebuilt and is not running in QA. Run Deploy QA by hand with full set to true." >&2
+                return 1
+              fi
+              echo "$name unchanged, keeps $image" >&2
+            else
+              echo "$name updated to $image" >&2
+            fi
+            printf '%s' "$image"
+          }
+          SERVICE_REGISTRY_IMAGE="$(image_for service-registry)"
+          IDENTITY_IMAGE="$(image_for identity-tenant)"
+          STORE_IMAGE="$(image_for store-config)"
+          WEB_IMAGE="$(image_for web-bff)"
+          export SERVICE_REGISTRY_IMAGE IDENTITY_IMAGE STORE_IMAGE WEB_IMAGE
           envsubst '${SERVICE_REGISTRY_IMAGE} ${IDENTITY_IMAGE} ${STORE_IMAGE} ${WEB_IMAGE}' \
             < infra/kubernetes/qa/workloads.yaml > "$RUNNER_TEMP/workloads.yaml"
           kubectl apply -f "$RUNNER_TEMP/workloads.yaml"
@@ -335,12 +416,20 @@ jobs:
             kubectl rollout status "deployment/$deployment" -n vengaveci-qa --timeout=15m
           done
 
-          kubectl delete job qa-keycloak-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
-          kubectl apply -f infra/kubernetes/qa/keycloak-bootstrap-job.yaml
-          kubectl wait --for=condition=complete job/qa-keycloak-bootstrap -n vengaveci-qa --timeout=10m
-          kubectl rollout restart deployment/web-bff -n vengaveci-qa
-          kubectl rollout status deployment/web-bff -n vengaveci-qa --timeout=10m
+          if [[ "$QA_RUN_KEYCLOAK_BOOTSTRAP" == 'true' ]]; then
+            kubectl delete job qa-keycloak-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
+            kubectl apply -f infra/kubernetes/qa/keycloak-bootstrap-job.yaml
+            kubectl wait --for=condition=complete job/qa-keycloak-bootstrap -n vengaveci-qa --timeout=10m
+            kubectl rollout restart deployment/web-bff -n vengaveci-qa
+            kubectl rollout status deployment/web-bff -n vengaveci-qa --timeout=10m
+          else
+            echo 'Keycloak configuration unchanged since the last QA deploy; skipping its bootstrap job.'
+          fi
 
+      - name: Verify the QA edge
+        shell: bash
+        run: |
+          set -euo pipefail
           api_target="$(jq -r '.api_gateway_domain_target.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
           curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/healthz"
           discovery="$(curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/realms/vengaveci/.well-known/openid-configuration")"
@@ -351,6 +440,14 @@ jobs:
           curl --fail --silent --show-error --output /dev/null --connect-to "$QA_HOSTNAME:443:$api_target:443" "$login_redirect"
           echo "QA edge health, Keycloak issuer, login redirect, and login page checks passed."
           echo "Create Dynv6 CNAME: qa -> $api_target"
+          echo "Dynv6 CNAME: qa -> \`$api_target\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Record the deployed commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$GITHUB_SHA" | aws s3 cp - "$QA_DEPLOY_MARKER"
+          echo "Recorded $GITHUB_SHA as the last successful QA deploy."
 
       - name: Remove temporary database bootstrap credentials
         if: always() && env.EKS_CLUSTER_NAME != '' && env.EKS_KUBECTL_READY == 'true'
