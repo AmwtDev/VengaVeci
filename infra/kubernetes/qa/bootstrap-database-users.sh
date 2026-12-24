@@ -34,7 +34,7 @@ bootstrap_keycloak_database() {
 
 bootstrap_keycloak_database
 bootstrap_app_database \
-  "$IDENTITY_DB_HOST" identity \
+  "$IDENTITY_DB_HOST" identity_db \
   "$IDENTITY_DB_ADMIN_USERNAME" "$IDENTITY_DB_ADMIN_PASSWORD" \
   identity_migrator "$QA_IDENTITY_MIGRATION_PASSWORD" \
   identity_app "$QA_IDENTITY_DB_PASSWORD"
