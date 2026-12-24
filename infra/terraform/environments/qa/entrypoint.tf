@@ -202,7 +202,7 @@ resource "aws_apigatewayv2_domain_name" "qa" {
   domain_name = var.qa_hostname
 
   domain_name_configuration {
-    certificate_arn = var.acm_certificate_arn
+    certificate_arn = data.aws_acm_certificate.qa.arn
     endpoint_type   = "REGIONAL"
     security_policy = "TLS_1_2"
   }
