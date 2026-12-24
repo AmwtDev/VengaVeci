@@ -77,7 +77,7 @@ resource "aws_db_instance" "identity" {
   instance_class              = "db.t3.micro"
   allocated_storage           = 20
   storage_type                = "gp3"
-  db_name                     = "identity"
+  db_name                     = "identity_db"
   username                    = "identity_admin"
   manage_master_user_password = true
   db_subnet_group_name        = aws_db_subnet_group.application.name
