@@ -1,0 +1,26 @@
+server:
+  port: 8081
+
+spring:
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5433/identity}
+    username: ${DB_USERNAME:${IDENTITY_DB_USER}}
+    password: ${DB_PASSWORD:${IDENTITY_DB_PASSWORD}}
+
+eureka:
+  client:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
