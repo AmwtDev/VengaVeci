@@ -1,8 +1,9 @@
 name: Destroy QA
 
 # Tears down the QA environment to save AWS Academy credits. Run it by hand
-# from the Actions tab and type "destroy" to confirm. Run Deploy QA again to
-# bring QA back.
+# from the Actions tab: in "Use workflow from" pick the QA branch, so the
+# Terraform code that created QA is the code that destroys it, and type
+# "destroy" to confirm. Run Deploy QA again to bring QA back.
 #
 # Kept on purpose, because they live outside Terraform:
 # - the Terraform state bucket vengaveci-qa-tfstate-<last 4 digits of the account>
@@ -31,9 +32,19 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  wrong-branch:
+    name: Refuse to run outside the QA branch
+    if: github.ref != 'refs/heads/QA'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain how to run it
+        run: |
+          echo "::error::Destroy QA only runs from the QA branch. In Run workflow, pick QA under 'Use workflow from'."
+          exit 1
+
   destroy:
     name: Destroy QA infrastructure
-    if: inputs.confirm == 'destroy'
+    if: inputs.confirm == 'destroy' && github.ref == 'refs/heads/QA'
     runs-on: ubuntu-latest
     environment: qa
     timeout-minutes: 60
