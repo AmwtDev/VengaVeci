@@ -431,7 +431,16 @@ jobs:
         run: |
           set -euo pipefail
           api_target="$(jq -r '.api_gateway_domain_target.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
-          curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/healthz"
+          # Right after a rollout the load balancer can answer 502 for a few seconds,
+          # until the new pods are in rotation, so give the edge up to three minutes.
+          for attempt in $(seq 1 18); do
+            if curl --fail --silent --show-error --max-time 10 --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/healthz"; then
+              break
+            fi
+            [[ "$attempt" -lt 18 ]] || { echo 'QA edge health check still failing after three minutes.' >&2; exit 1; }
+            echo "QA edge not ready yet (attempt $attempt of 18); retrying in 10 seconds."
+            sleep 10
+          done
           discovery="$(curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/realms/vengaveci/.well-known/openid-configuration")"
           expected_issuer="https://$QA_HOSTNAME/realms/vengaveci"
           [[ "$(jq -r .issuer <<< "$discovery")" == "$expected_issuer" ]]
