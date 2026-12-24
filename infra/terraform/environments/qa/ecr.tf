@@ -3,6 +3,8 @@ resource "aws_ecr_repository" "service" {
 
   name                 = "vengaveci-${var.environment}-${each.key}"
   image_tag_mutability = "IMMUTABLE"
+  # Lets the Destroy QA workflow remove repositories that still hold images.
+  force_delete = true
 
   image_scanning_configuration {
     scan_on_push = true
