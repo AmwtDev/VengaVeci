@@ -1,0 +1,135 @@
+name: Destroy QA
+
+# Tears down the QA environment to save AWS Academy credits. Run it by hand
+# from the Actions tab: in "Use workflow from" pick the QA branch, so the
+# Terraform code that created QA is the code that destroys it, and type
+# "destroy" to confirm. Run Deploy QA again to bring QA back.
+#
+# Kept on purpose, because they live outside Terraform:
+# - the Terraform state bucket vengaveci-qa-tfstate-<last 4 digits of the account>
+#   (the state stays there, empty after a destroy, so the next deploy starts clean)
+# - the QA assets bucket qa-vengaveci-assets-<account>
+# - the ACM certificate for *.vengaveci-qa.dns.army
+#
+# Lost: everything Terraform created, including the QA databases and their data,
+# the ECR images and the generated credentials in Secrets Manager. The API Gateway
+# domain target also changes, so the Dynv6 CNAME needs the new value that the next
+# Deploy QA run prints.
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: 'Type "destroy" to delete the QA environment'
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-qa
+  cancel-in-progress: false
+
+jobs:
+  wrong-branch:
+    name: Refuse to run outside the QA branch
+    if: github.ref != 'refs/heads/QA'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Explain how to run it
+        run: |
+          echo "::error::Destroy QA only runs from the QA branch. In Run workflow, pick QA under 'Use workflow from'."
+          exit 1
+
+  destroy:
+    name: Destroy QA infrastructure
+    if: inputs.confirm == 'destroy' && github.ref == 'refs/heads/QA'
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 60
+    env:
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+      TF_VAR_region: us-east-1
+      TF_VAR_environment: qa
+
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Check AWS Academy credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          missing=()
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
+            [[ -n "${!name:-}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} > 0 )); then
+            echo "Missing GitHub Actions secrets in the 'qa' environment:" >&2
+            printf '  %s\n' "${missing[@]}" >&2
+            echo 'Copy them from AWS Academy Learner Lab (AWS Details, AWS CLI) for the current session.' >&2
+            exit 1
+          fi
+
+      - name: Configure temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+
+      - name: Read AWS account and the state bucket
+        shell: bash
+        run: |
+          set -euo pipefail
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          [[ "$account_id" =~ ^[0-9]{12}$ ]] || { echo 'Could not read the AWS account ID. The Academy session may have expired.' >&2; exit 1; }
+          state_bucket="vengaveci-qa-tfstate-${account_id: -4}"
+          if ! aws s3api head-bucket --bucket "$state_bucket" >/dev/null 2>&1; then
+            echo "State bucket $state_bucket does not exist, so there is no QA environment to destroy." >&2
+            exit 1
+          fi
+          echo "AWS account $account_id, Terraform state bucket $state_bucket."
+          {
+            echo "TF_VAR_account_id=$account_id"
+            echo "TF_STATE_BUCKET=$state_bucket"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.10.5
+
+      - name: Terraform destroy
+        shell: bash
+        run: |
+          set -euo pipefail
+          dir=infra/terraform/environments/qa
+          terraform -chdir="$dir" init -input=false \
+            -backend-config="bucket=$TF_STATE_BUCKET" \
+            -backend-config="key=vengaveci/qa/terraform.tfstate" \
+            -backend-config="region=$AWS_REGION" \
+            -backend-config="encrypt=true" \
+            -backend-config="use_lockfile=true"
+          # Same one-time cleanup as Deploy QA: the AWS Academy policy blocks reading
+          # aws_s3_bucket, so the assets bucket must not be in state.
+          for address in aws_s3_bucket.qa_assets aws_s3_bucket_public_access_block.qa_assets \
+            aws_s3_bucket_server_side_encryption_configuration.qa_assets aws_s3_bucket_versioning.qa_assets; do
+            if terraform -chdir="$dir" state list "$address" 2>/dev/null | grep -qx "$address"; then
+              terraform -chdir="$dir" state rm "$address"
+            fi
+          done
+          # Repositories created before force_delete existed need it in state first.
+          if terraform -chdir="$dir" state list 'aws_ecr_repository.service' 2>/dev/null | grep -q .; then
+            terraform -chdir="$dir" apply -input=false -auto-approve -target=aws_ecr_repository.service
+          fi
+          terraform -chdir="$dir" destroy -input=false -auto-approve
+          # Forget the last deployed commit, so the next Deploy QA run deploys everything.
+          aws s3 rm "s3://$TF_STATE_BUCKET/vengaveci/qa/last-deployed-commit" || true
+          echo "QA destroyed. The state bucket $TF_STATE_BUCKET and the assets bucket were kept."
+          echo 'Run Deploy QA to bring QA back, then update the Dynv6 CNAME with the target it prints.'
