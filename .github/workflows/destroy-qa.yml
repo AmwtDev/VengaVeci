@@ -1,9 +1,15 @@
 name: Destroy QA
 
-# Tears down the QA environment to save AWS Academy credits. Run it by hand
-# from the Actions tab: in "Use workflow from" pick the QA branch, so the
-# Terraform code that created QA is the code that destroys it, and type
-# "destroy" to confirm. Run Deploy QA again to bring QA back.
+# Tears down the QA environment to save AWS Academy credits. Two ways to start it:
+# - Push a tag that starts with destroy-qa- on the QA branch, for example:
+#     git fetch origin QA
+#     git tag destroy-qa-2026-12-24 origin/QA
+#     git push origin destroy-qa-2026-12-24
+#   The tag name is the confirmation. This works before the file reaches main.
+# - From the Actions tab (only once this file is on main): Run workflow, pick
+#   the QA branch under "Use workflow from" and type "destroy".
+# Either way the job checks out the QA branch, so the Terraform code that
+# created QA is the code that destroys it. Run Deploy QA again to bring QA back.
 #
 # Kept on purpose, because they live outside Terraform:
 # - the Terraform state bucket vengaveci-qa-tfstate-<last 4 digits of the account>
@@ -17,6 +23,8 @@ name: Destroy QA
 # Deploy QA run prints.
 
 on:
+  push:
+    tags: ['destroy-qa-*']
   workflow_dispatch:
     inputs:
       confirm:
@@ -34,7 +42,7 @@ concurrency:
 jobs:
   wrong-branch:
     name: Refuse to run outside the QA branch
-    if: github.ref != 'refs/heads/QA'
+    if: github.event_name == 'workflow_dispatch' && github.ref != 'refs/heads/QA'
     runs-on: ubuntu-latest
     steps:
       - name: Explain how to run it
@@ -44,7 +52,9 @@ jobs:
 
   destroy:
     name: Destroy QA infrastructure
-    if: inputs.confirm == 'destroy' && github.ref == 'refs/heads/QA'
+    if: >-
+      (github.event_name == 'workflow_dispatch' && inputs.confirm == 'destroy' && github.ref == 'refs/heads/QA')
+      || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/destroy-qa-'))
     runs-on: ubuntu-latest
     environment: qa
     timeout-minutes: 60
@@ -57,8 +67,10 @@ jobs:
       TF_VAR_environment: qa
 
     steps:
-      - name: Check out source
+      - name: Check out the QA branch
         uses: actions/checkout@v4
+        with:
+          ref: QA
 
       - name: Check AWS Academy credentials
         shell: bash
