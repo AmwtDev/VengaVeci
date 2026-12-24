@@ -1,0 +1,419 @@
+openapi: 3.0.3
+info:
+  title: VengaVeci Stores and Configuration API
+  version: 1.0.0
+  description: Sprint 1 owner store operations defined by DEC-37 and DEC-30.
+servers:
+  - url: /
+tags:
+  - name: Stores and Configuration
+paths:
+  /api/v1/owner/stores:
+    post:
+      tags:
+        - Stores and Configuration
+      operationId: createOwnerStore
+      summary: Create an owner store
+      description: Creates a store in DRAFT status for the authenticated OWNER.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateStoreRequest'
+            examples:
+              createStore:
+                value:
+                  commercialName: Tienda Centro
+                  city: Quito
+                  neighborhood: Centro
+                  openingHours: Monday-Friday 09:00-17:00
+                  pickupEnabled: false
+      responses:
+        '201':
+          description: Store created in DRAFT status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+              examples:
+                created:
+                  value:
+                    storeId: str-2ec01d3a
+                    tenantId: tnt-8f3c1b27
+                    commercialName: Tienda Centro
+                    city: Quito
+                    neighborhood: Centro
+                    openingHours: Monday-Friday 09:00-17:00
+                    pickupEnabled: false
+                    status: DRAFT
+                    createdAt: '2026-12-10T12:00:00Z'
+                    updatedAt: '2026-12-10T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/owner/stores/{storeId}:
+    get:
+      tags:
+        - Stores and Configuration
+      operationId: getOwnerStore
+      summary: Get the owner's store
+      description: Reads a store belonging to the authenticated OWNER's tenant.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/StoreId'
+      responses:
+        '200':
+          description: Store details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+              examples:
+                found:
+                  value:
+                    storeId: str-2ec01d3a
+                    tenantId: tnt-8f3c1b27
+                    commercialName: Tienda Centro
+                    city: Quito
+                    neighborhood: Centro
+                    openingHours: Monday-Friday 09:00-17:00
+                    pickupEnabled: false
+                    status: DRAFT
+                    createdAt: '2026-12-10T12:00:00Z'
+                    updatedAt: '2026-12-10T12:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+        - Stores and Configuration
+      operationId: updateOwnerStore
+      summary: Update store configuration
+      description: Updates any supplied commercial data fields for the owner's store.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/StoreId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateStoreRequest'
+            examples:
+              updateStore:
+                value:
+                  commercialName: Tienda Centro
+                  city: Quito
+      responses:
+        '200':
+          description: Store updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Store'
+              examples:
+                updated:
+                  value:
+                    storeId: str-2ec01d3a
+                    tenantId: tnt-8f3c1b27
+                    commercialName: Tienda Centro
+                    city: Quito
+                    neighborhood: Centro
+                    openingHours: Monday-Friday 09:00-17:00
+                    pickupEnabled: false
+                    status: DRAFT
+                    createdAt: '2026-12-10T12:00:00Z'
+                    updatedAt: '2026-12-10T12:30:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidStateTransition'
+  /api/v1/owner/stores/{storeId}/activation:
+    post:
+      tags:
+        - Stores and Configuration
+      operationId: activateOwnerStore
+      summary: Activate an owner store
+      description: Activates a store when its commercialName and city are present.
+      security:
+        - bearerAuth: []
+      parameters:
+        - $ref: '#/components/parameters/CorrelationId'
+        - $ref: '#/components/parameters/StoreId'
+      responses:
+        '200':
+          description: Store activated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StoreActivation'
+              examples:
+                activated:
+                  value:
+                    storeId: str-2ec01d3a
+                    status: ACTIVE
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidStateTransition'
+        '422':
+          $ref: '#/components/responses/StoreNotReady'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: >-
+        Correlation identifier. The API gateway generates one when this header
+        is absent.
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: corr-91da52f1
+    StoreId:
+      name: storeId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: str-2ec01d3a
+  responses:
+    ValidationError:
+      description: The request does not match its schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationError:
+              value:
+                code: VALIDATION_ERROR
+                message: The request does not match its schema.
+                details:
+                  - commercialName
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+    Unauthorized:
+      description: The token is missing, expired, or has the wrong audience.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value:
+                code: UNAUTHORIZED
+                message: Authentication is required.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+    Forbidden:
+      description: The caller's role or tenant does not allow the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            forbidden:
+              value:
+                code: FORBIDDEN
+                message: The caller is not allowed to perform this operation.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+    NotFound:
+      description: The resource does not exist or the caller may not know it exists.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notFound:
+              value:
+                code: NOT_FOUND
+                message: The resource was not found.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+    InvalidStateTransition:
+      description: The store cannot move to the requested state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            invalidStateTransition:
+              value:
+                code: INVALID_STATE_TRANSITION
+                message: The store cannot move to the requested state.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+    StoreNotReady:
+      description: The store needs a commercialName and city before activation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            storeNotReady:
+              value:
+                code: STORE_NOT_READY
+                message: The store needs a commercialName and city before activation.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-10T12:00:00Z'
+  schemas:
+    Identifier:
+      type: string
+    Timestamp:
+      type: string
+      format: date-time
+    CommercialName:
+      type: string
+      minLength: 1
+      maxLength: 120
+    StoreCity:
+      type: string
+    StoreNeighborhood:
+      type: string
+    OpeningHours:
+      type: string
+    PickupEnabled:
+      type: boolean
+    StoreStatus:
+      type: string
+      enum:
+        - DRAFT
+        - ACTIVE
+    ActiveStoreStatus:
+      type: string
+      enum:
+        - ACTIVE
+    CreateStoreRequest:
+      type: object
+      required:
+        - commercialName
+        - city
+        - neighborhood
+        - openingHours
+      properties:
+        commercialName:
+          $ref: '#/components/schemas/CommercialName'
+        city:
+          $ref: '#/components/schemas/StoreCity'
+        neighborhood:
+          $ref: '#/components/schemas/StoreNeighborhood'
+        openingHours:
+          $ref: '#/components/schemas/OpeningHours'
+        pickupEnabled:
+          type: boolean
+          default: false
+    UpdateStoreRequest:
+      type: object
+      properties:
+        commercialName:
+          $ref: '#/components/schemas/CommercialName'
+        city:
+          $ref: '#/components/schemas/StoreCity'
+        neighborhood:
+          $ref: '#/components/schemas/StoreNeighborhood'
+        openingHours:
+          $ref: '#/components/schemas/OpeningHours'
+        pickupEnabled:
+          $ref: '#/components/schemas/PickupEnabled'
+    Store:
+      type: object
+      required:
+        - storeId
+        - tenantId
+        - commercialName
+        - city
+        - neighborhood
+        - openingHours
+        - pickupEnabled
+        - status
+        - createdAt
+        - updatedAt
+      properties:
+        storeId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        commercialName:
+          type: string
+        city:
+          $ref: '#/components/schemas/StoreCity'
+        neighborhood:
+          $ref: '#/components/schemas/StoreNeighborhood'
+        openingHours:
+          $ref: '#/components/schemas/OpeningHours'
+        pickupEnabled:
+          $ref: '#/components/schemas/PickupEnabled'
+        status:
+          $ref: '#/components/schemas/StoreStatus'
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+    StoreActivation:
+      type: object
+      required:
+        - storeId
+        - status
+      properties:
+        storeId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          $ref: '#/components/schemas/ActiveStoreStatus'
+    Error:
+      type: object
+      required:
+        - code
+        - message
+        - details
+        - correlationId
+        - timestamp
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        correlationId:
+          $ref: '#/components/schemas/Identifier'
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'

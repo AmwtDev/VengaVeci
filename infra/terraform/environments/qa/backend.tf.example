@@ -1,0 +1,7 @@
+# Copy to backend.hcl locally and replace the bucket and region.
+# Do not commit backend.hcl or AWS credentials.
+bucket       = "vengaveci-qa-tfstate-4140"
+key          = "vengaveci/qa/terraform.tfstate"
+region       = "us-east-1"
+encrypt      = true
+use_lockfile = true

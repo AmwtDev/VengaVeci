@@ -1,0 +1,21 @@
+FROM maven:3.9-eclipse-temurin-21 AS build
+WORKDIR /workspace
+COPY pom.xml ./pom.xml
+COPY services/identity-tenant/pom.xml ./services/identity-tenant/pom.xml
+COPY services/store-config/pom.xml ./services/store-config/pom.xml
+COPY services/service-registry/pom.xml ./services/service-registry/pom.xml
+COPY services/store-config/src ./services/store-config/src
+RUN mvn -B -ntp -pl services/store-config -am -DskipTests package
+
+FROM eclipse-temurin:21-jre-jammy
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl \
+    && rm -rf /var/lib/apt/lists/* \
+    && groupadd --system --gid 10001 app \
+    && useradd --system --uid 10001 --gid app --home-dir /app app
+WORKDIR /app
+COPY --from=build --chown=10001:10001 /workspace/services/store-config/target/store-config-0.1.0-SNAPSHOT.jar /app/app.jar
+USER 10001:10001
+EXPOSE 8082
+HEALTHCHECK --interval=30s --timeout=3s --start-period=45s --retries=3 CMD curl -fsS http://127.0.0.1:8082/actuator/health/readiness || exit 1
+ENTRYPOINT ["java", "-jar", "/app/app.jar"]

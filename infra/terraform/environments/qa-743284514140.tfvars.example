@@ -1,0 +1,12 @@
+# Only account_id is required. The other values have defaults in variables.tf
+# and are shown here for reference. The Deploy QA workflow reads the account ID
+# from the active AWS Academy session, so this file is only for manual runs.
+account_id  = "000000000000"
+region      = "us-east-1"
+environment = "qa"
+# eks_role_name           = "LabRole"
+# qa_hostname             = "qa.vengaveci-qa.dns.army"
+# acm_certificate_domain  = "*.vengaveci-qa.dns.army"
+# keycloak_admin_username = "vengaveci-admin"
+# qa_test_username        = "qa.customer"
+# qa_test_email           = "qa.customer@vengaveci-qa.dns.army"
