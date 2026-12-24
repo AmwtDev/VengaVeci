@@ -2,7 +2,6 @@ resource "aws_security_group" "apigw_vpc_link" {
   name        = "vengaveci-${var.environment}-apigw-link"
   description = "Private API Gateway link to the internal application ALB."
   vpc_id      = module.network.vpc_id
-  egress      = []
 
   tags = {
     Name = "vengaveci-${var.environment}-apigw-link"
@@ -203,7 +202,7 @@ resource "aws_apigatewayv2_domain_name" "qa" {
   domain_name = var.qa_hostname
 
   domain_name_configuration {
-    certificate_arn = var.acm_certificate_arn
+    certificate_arn = data.aws_acm_certificate.qa.arn
     endpoint_type   = "REGIONAL"
     security_policy = "TLS_1_2"
   }

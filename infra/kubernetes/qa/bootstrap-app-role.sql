@@ -18,6 +18,8 @@ SELECT format(
     :'service_password'
 ) \gexec
 
+-- PostgreSQL 16+ requires SET ROLE on the new owner, and the RDS master user is not a superuser.
+SELECT format('GRANT %I TO CURRENT_USER', :'migration_role') \gexec
 SELECT format('GRANT CONNECT, CREATE ON DATABASE %I TO %I', current_database(), :'migration_role') \gexec
 SELECT format('GRANT CONNECT ON DATABASE %I TO %I', current_database(), :'service_role') \gexec
 SELECT format('ALTER SCHEMA public OWNER TO %I', :'migration_role') \gexec

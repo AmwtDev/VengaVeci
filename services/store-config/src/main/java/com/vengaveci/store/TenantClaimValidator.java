@@ -25,8 +25,10 @@ public class TenantClaimValidator implements OAuth2TokenValidator<Jwt> {
 			return OAuth2TokenValidatorResult.failure(INVALID_TENANT_ID);
 		}
 		try {
-			UUID.fromString(value);
-			return OAuth2TokenValidatorResult.success();
+			// UUID.fromString also accepts shortened groups such as "1-1-1-1-1".
+			return UUID.fromString(value).toString().equalsIgnoreCase(value)
+					? OAuth2TokenValidatorResult.success()
+					: OAuth2TokenValidatorResult.failure(INVALID_TENANT_ID);
 		} catch (IllegalArgumentException exception) {
 			return OAuth2TokenValidatorResult.failure(INVALID_TENANT_ID);
 		}

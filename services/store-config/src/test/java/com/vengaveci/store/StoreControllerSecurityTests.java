@@ -1,6 +1,7 @@
 package com.vengaveci.store;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -23,9 +24,14 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import com.vengaveci.store.adapter.in.web.ApiErrorResponseWriter;
 import com.vengaveci.store.adapter.in.web.ApiExceptionHandler;
+import com.vengaveci.store.adapter.in.web.CallerTenantResolver;
+import com.vengaveci.store.adapter.in.web.StoreAccess;
 import com.vengaveci.store.adapter.in.web.StoreController;
+import com.vengaveci.store.application.exception.StoreAccessDeniedException;
+import com.vengaveci.store.application.usecase.RecordRejectedStoreAccessUseCase;
 import com.vengaveci.store.application.usecase.StoreUseCase;
 import com.vengaveci.store.domain.Store;
+import com.vengaveci.store.domain.StoreOperation;
 
 @WebMvcTest(
 		value = StoreController.class,
@@ -36,7 +42,13 @@ import com.vengaveci.store.domain.Store;
 				"spring.security.oauth2.resourceserver.jwt.issuer-uri=http://localhost/realms/vengaveci",
 				"spring.security.oauth2.resourceserver.jwt.jwk-set-uri=http://localhost/realms/vengaveci/certs"
 		})
-@Import({StoreSecurityConfiguration.class, ApiErrorResponseWriter.class, ApiExceptionHandler.class})
+@Import({
+		StoreSecurityConfiguration.class,
+		ApiErrorResponseWriter.class,
+		ApiExceptionHandler.class,
+		CallerTenantResolver.class,
+		StoreAccess.class
+})
 class StoreControllerSecurityTests {
 
 	private static final UUID TENANT_ID = UUID.randomUUID();
@@ -46,6 +58,9 @@ class StoreControllerSecurityTests {
 
 	@MockitoBean
 	private StoreUseCase storeUseCase;
+
+	@MockitoBean
+	private RecordRejectedStoreAccessUseCase recordRejectedAccess;
 
 	@MockitoBean
 	private JwtDecoder storeJwtDecoder;
@@ -79,6 +94,26 @@ class StoreControllerSecurityTests {
 								"""))
 				.andExpect(status().isForbidden())
 				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+	}
+
+	@Test
+	void crossTenantAccessStaysForbiddenWhenTheAuditCannotBeWritten() throws Exception {
+		UUID storeId = UUID.randomUUID();
+		StoreAccessDeniedException rejection = new StoreAccessDeniedException(
+				storeId, TENANT_ID, UUID.randomUUID(), StoreOperation.READ_STORE);
+		when(storeUseCase.get(storeId, TENANT_ID)).thenThrow(rejection);
+		doThrow(new IllegalStateException("audit store unavailable"))
+				.when(recordRejectedAccess).execute(any(), any(), any());
+
+		mockMvc.perform(get("/api/v1/owner/stores/{storeId}", storeId)
+						.header("X-Correlation-Id", "correlation-1")
+						.with(jwt()
+								.jwt(token -> token.subject("owner-1").claim("tenant_id", TENANT_ID.toString()))
+								.authorities(new SimpleGrantedAuthority("ROLE_OWNER"))))
+				.andExpect(status().isForbidden())
+				.andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+		verify(recordRejectedAccess).execute(rejection, "owner-1", "correlation-1");
 	}
 
 	@Test

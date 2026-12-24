@@ -15,6 +15,19 @@ Activation requires a non-empty `commercialName` and `city`. An active store
 cannot be activated again. Only the `OWNER` realm role can use these routes;
 all errors follow the shared DEC-37 format.
 
+## Tenant isolation
+
+`CallerTenantResolver` is the only component that reads the caller's tenant,
+from the verified token. A `tenantId` in a request body is ignored. A token
+without `tenant_id` receives 403, and one with a malformed value receives 401.
+
+A request for a store of another tenant receives 403 and leaves one row in
+`store_access_audit`: actor subject, token tenant, resource tenant, store ID,
+operation, correlation ID, and time. The row never contains store content or
+personal data. The service database user can insert and read these rows but not
+change or delete them. If the row cannot be written, the request is still
+denied and the service logs an error.
+
 ## Configuration
 
 Supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KEYCLOAK_ISSUER_URI`,
@@ -36,6 +49,8 @@ Flyway V1 preserves the original stores and opening-hours schema.
 model while retaining legacy owner IDs and opening-hours rows. Keep applied
 migrations immutable; add a new version for schema changes.
 
-Security and error-response classes are temporarily repeated in this service
-until the shared policy from AM-13 is available; extracting them is tracked as
-technical debt.
+Role and tenant rules live in `StoreAccessPolicy`, which denies anything it does
+not list. The criterion-to-test mapping is in `docs/testing/rbac-test-matrix.md`.
+
+Security and error-response classes are repeated in both services; extracting
+them to a shared module is tracked as technical debt (OPEN-19).
