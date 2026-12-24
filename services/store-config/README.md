@@ -38,6 +38,18 @@ values are embedded in the production configuration.
 Actuator exposes liveness and readiness probes; readiness includes the
 database health check.
 
+## Schema migrations
+
+Outside Production, the service applies pending Flyway migrations at startup
+with the migration user. With the `production` profile it applies none: it
+validates the schema with its own user and refuses to start if a migration is
+missing, altered, or newer than the code. The release pipeline must migrate
+first, and the pods do not need `DB_MIGRATION_USERNAME` or
+`DB_MIGRATION_PASSWORD`. An old version that restarts after the pipeline has
+migrated also refuses to start.
+
+The service user can read `flyway_schema_history` but not change it.
+
 ## Verification
 
 Run `mvn -q verify` from this module. Integration tests require Docker and use
