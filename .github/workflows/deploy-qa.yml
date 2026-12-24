@@ -89,6 +89,23 @@ jobs:
           aws s3api put-bucket-versioning --bucket "$TF_STATE_BUCKET" --versioning-configuration Status=Enabled
           aws s3api put-bucket-encryption --bucket "$TF_STATE_BUCKET" --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
 
+      - name: Create private QA assets bucket
+        shell: bash
+        run: |
+          set -euo pipefail
+          # AWS Academy denies s3:GetBucketObjectLockConfiguration, which the AWS
+          # provider needs to read any aws_s3_bucket, so this bucket lives outside Terraform.
+          assets_bucket="qa-vengaveci-assets-$AWS_ACCOUNT_ID"
+          if ! aws s3api head-bucket --bucket "$assets_bucket" >/dev/null 2>&1; then
+            aws s3api create-bucket --bucket "$assets_bucket" --region "$AWS_REGION"
+          fi
+          aws s3api put-public-access-block --bucket "$assets_bucket" --public-access-block-configuration BlockPublicAcls=true,IgnorePublicAcls=true,BlockPublicPolicy=true,RestrictPublicBuckets=true
+          aws s3api put-bucket-versioning --bucket "$assets_bucket" --versioning-configuration Status=Enabled
+          aws s3api put-bucket-encryption --bucket "$assets_bucket" --server-side-encryption-configuration '{"Rules":[{"ApplyServerSideEncryptionByDefault":{"SSEAlgorithm":"AES256"}}]}'
+          aws s3api put-bucket-tagging --bucket "$assets_bucket" \
+            --tagging "TagSet=[{Key=Name,Value=$assets_bucket},{Key=Component,Value=application-assets},{Key=Project,Value=VengaVeci},{Key=Environment,Value=qa},{Key=ManagedBy,Value=DeployQA}]" \
+            || echo '::warning::Could not tag the QA assets bucket.'
+
       - name: Terraform apply
         shell: bash
         run: |
@@ -99,6 +116,14 @@ jobs:
             -backend-config="region=$AWS_REGION" \
             -backend-config="encrypt=true" \
             -backend-config="use_lockfile=true"
+          # One-time cleanup: earlier runs tried to manage the assets bucket in Terraform.
+          # Reading it fails under the AWS Academy policy, so drop it from state; the bucket stays.
+          for address in aws_s3_bucket.qa_assets aws_s3_bucket_public_access_block.qa_assets \
+            aws_s3_bucket_server_side_encryption_configuration.qa_assets aws_s3_bucket_versioning.qa_assets; do
+            if terraform -chdir=infra/terraform/environments/qa state list "$address" 2>/dev/null | grep -qx "$address"; then
+              terraform -chdir=infra/terraform/environments/qa state rm "$address"
+            fi
+          done
           terraform fmt -check -recursive infra/terraform
           terraform -chdir=infra/terraform/environments/qa validate
           terraform -chdir=infra/terraform/environments/qa plan -input=false -out=tfplan
@@ -207,7 +232,7 @@ jobs:
             --dry-run=client -o yaml | kubectl apply -f -
 
           kubectl create configmap qa-identity-config -n vengaveci-qa \
-            --from-literal=DB_URL="jdbc:postgresql://$identity_host:5432/identity" \
+            --from-literal=DB_URL="jdbc:postgresql://$identity_host:5432/identity_db" \
             --from-literal=DB_USERNAME=identity_app \
             --from-literal=DB_MIGRATION_USERNAME=identity_migrator \
             --dry-run=client -o yaml | kubectl apply -f -

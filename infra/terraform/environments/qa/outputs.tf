@@ -39,7 +39,7 @@ output "internal_alb_dns_name" {
 }
 
 output "qa_assets_bucket_name" {
-  value       = aws_s3_bucket.qa_assets.bucket
+  value       = local.qa_assets_bucket_name
   description = "Private S3 bucket for QA application assets."
 }
 
