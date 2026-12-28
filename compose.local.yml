@@ -240,10 +240,16 @@ services:
       DB_USERNAME: ${WASTE_DB_USER:?Set WASTE_DB_USER in .env.local}
       DB_PASSWORD: ${WASTE_DB_PASSWORD:?Set WASTE_DB_PASSWORD in .env.local}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # S3Mock stands in for the private evidence bucket; browsers reach it on 127.0.0.1.
+      S3_ENDPOINT: http://waste-evidence-s3:9090
+      S3_PUBLIC_ENDPOINT: http://127.0.0.1:${WASTE_EVIDENCE_S3_PORT:-9090}
+      WASTE_EVIDENCE_CREATE_BUCKET: "true"
     ports:
       - "127.0.0.1:${WASTE_SERVICE_PORT:-8086}:8086"
     depends_on:
       kafka:
+        condition: service_started
+      waste-evidence-s3:
         condition: service_started
       waste-microservice-db:
         condition: service_healthy
@@ -337,6 +343,15 @@ services:
     profiles: ["microservices"]
     image: amazon/dynamodb-local:2.5.4
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+
+  waste-evidence-s3:
+    profiles: ["microservices"]
+    image: adobe/s3mock:3.12.0
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "false"
+    ports:
+      - "127.0.0.1:${WASTE_EVIDENCE_S3_PORT:-9090}:9090"
+    restart: unless-stopped
 
   # Single-node Kafka (KRaft) standing in for Amazon MSK. Containers use kafka:9092; the host uses 127.0.0.1:9094.
   kafka:

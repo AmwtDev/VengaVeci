@@ -17,6 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
 import com.vengaveci.waste.adapter.in.web.ApiErrorResponse;
+import com.vengaveci.waste.adapter.in.web.EvidenceController.CreateEvidenceRequest;
+import com.vengaveci.waste.adapter.in.web.EvidenceController.EvidenceListResponse;
+import com.vengaveci.waste.adapter.in.web.EvidenceController.EvidenceResponse;
+import com.vengaveci.waste.adapter.in.web.EvidenceController.EvidenceUploadResponse;
 import com.vengaveci.waste.adapter.in.web.ExpenseController.CreateExpenseRequest;
 import com.vengaveci.waste.adapter.in.web.ExpenseController.ExpenseListResponse;
 import com.vengaveci.waste.adapter.in.web.ExpenseController.ExpenseResponse;
@@ -25,6 +29,8 @@ import com.vengaveci.waste.adapter.in.web.WasteController.WasteItemRequest;
 import com.vengaveci.waste.adapter.in.web.WasteController.WasteItemResponse;
 import com.vengaveci.waste.adapter.in.web.WasteController.WasteListResponse;
 import com.vengaveci.waste.adapter.in.web.WasteController.WasteResponse;
+import com.vengaveci.waste.domain.Evidence;
+import com.vengaveci.waste.domain.EvidenceStatus;
 import com.vengaveci.waste.domain.ExpenseCategory;
 import com.vengaveci.waste.domain.WasteReason;
 
@@ -57,6 +63,11 @@ class WasteApiContractTests {
 				"post", Set.of("201", "400", "401", "403", "409"),
 				"get", Set.of("200", "400", "401", "403")));
 		expected.put("/api/v1/waste/{wasteId}", Map.of("get", Set.of("200", "400", "401", "403", "404")));
+		expected.put("/api/v1/waste/{wasteId}/evidence", Map.of(
+				"post", Set.of("201", "400", "401", "403", "404", "409"),
+				"get", Set.of("200", "400", "401", "403", "404")));
+		expected.put("/api/v1/waste/{wasteId}/evidence/{evidenceId}/confirmation",
+				Map.of("post", Set.of("200", "400", "401", "403", "404", "409", "422")));
 
 		assertEquals(expected.keySet(), paths.keySet());
 		expected.forEach((path, operations) -> {
@@ -77,6 +88,10 @@ class WasteApiContractTests {
 		assertEquals(Set.of("items"), required("CreateWasteRequest"));
 		assertEquals(properties("WasteItemRequest"), recordComponentNames(WasteItemRequest.class));
 		assertEquals(Set.of("productId", "quantity", "reason"), required("WasteItemRequest"));
+		assertEquals(properties("CreateEvidenceRequest"), recordComponentNames(CreateEvidenceRequest.class));
+		assertEquals(Set.of("contentType", "sizeBytes"), required("CreateEvidenceRequest"));
+		assertEquals(Evidence.CONTENT_TYPES, Set.copyOf(list(map(map(map(schemas.get("CreateEvidenceRequest"))
+				.get("properties")).get("contentType")).get("enum"))));
 	}
 
 	@Test
@@ -87,6 +102,9 @@ class WasteApiContractTests {
 				"WasteRecord", WasteResponse.class,
 				"WasteItem", WasteItemResponse.class,
 				"WasteList", WasteListResponse.class,
+				"EvidenceUpload", EvidenceUploadResponse.class,
+				"Evidence", EvidenceResponse.class,
+				"EvidenceList", EvidenceListResponse.class,
 				"Error", ApiErrorResponse.class);
 		responses.forEach((schema, type) -> {
 			assertEquals(required(schema), recordComponentNames(type), schema);
@@ -98,6 +116,8 @@ class WasteApiContractTests {
 	void enumsMatchTheDomain() {
 		assertEquals(names(ExpenseCategory.values()), Set.copyOf(list(map(schemas.get("ExpenseCategory")).get("enum"))));
 		assertEquals(names(WasteReason.values()), Set.copyOf(list(map(schemas.get("WasteReason")).get("enum"))));
+		assertEquals(names(EvidenceStatus.values()),
+				Set.copyOf(list(map(schemas.get("EvidenceStatus")).get("enum"))));
 	}
 
 	private static Set<Object> names(Enum<?>[] values) {

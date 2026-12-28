@@ -33,11 +33,14 @@ import org.springframework.test.web.servlet.request.RequestPostProcessor;
 import com.vengaveci.waste.adapter.in.web.ApiErrorResponseWriter;
 import com.vengaveci.waste.adapter.in.web.ApiExceptionHandler;
 import com.vengaveci.waste.adapter.in.web.CallerTenantResolver;
+import com.vengaveci.waste.adapter.in.web.EvidenceController;
 import com.vengaveci.waste.adapter.in.web.ExpenseController;
 import com.vengaveci.waste.adapter.in.web.WasteAccess;
 import com.vengaveci.waste.adapter.in.web.WasteController;
 import com.vengaveci.waste.application.exception.ExpenseNotFoundException;
 import com.vengaveci.waste.application.exception.IdempotencyKeyReusedException;
+import com.vengaveci.waste.application.exception.EvidenceRejectedException;
+import com.vengaveci.waste.application.usecase.EvidenceUseCase;
 import com.vengaveci.waste.application.usecase.ExpenseUseCase;
 import com.vengaveci.waste.application.usecase.Recorded;
 import com.vengaveci.waste.application.usecase.WasteUseCase;
@@ -47,7 +50,7 @@ import com.vengaveci.waste.domain.WasteReason;
 import com.vengaveci.waste.domain.WasteRecord;
 
 @WebMvcTest(
-		value = {ExpenseController.class, WasteController.class},
+		value = {ExpenseController.class, WasteController.class, EvidenceController.class},
 		properties = {
 				"spring.cloud.config.enabled=false",
 				"spring.cloud.discovery.enabled=false",
@@ -79,6 +82,9 @@ class WasteControllerSecurityTests {
 
 	@MockitoBean
 	private WasteUseCase waste;
+
+	@MockitoBean
+	private EvidenceUseCase evidence;
 
 	@MockitoBean
 	private JwtDecoder wasteJwtDecoder;
@@ -217,6 +223,28 @@ class WasteControllerSecurityTests {
 				.andExpect(status().isBadRequest())
 				.andExpect(jsonPath("$.details[0]").value("wasteId"));
 		verifyNoInteractions(expenses, waste);
+	}
+
+	@Test
+	void evidenceRoutesFollowTheWasteRolesAndValidateTheirInput() throws Exception {
+		String path = WASTE + "/" + UUID.randomUUID() + "/evidence";
+		String body = "{\"contentType\":\"image/jpeg\",\"sizeBytes\":2048}";
+		for (String role : List.of("ADMIN_SAAS", "CUSTOMER")) {
+			mockMvc.perform(postJson(path, body).with(staff(role))).andExpect(status().isForbidden());
+			mockMvc.perform(get(path).with(staff(role))).andExpect(status().isForbidden());
+		}
+		mockMvc.perform(postJson(path, "{\"contentType\":\"image/jpeg\",\"sizeBytes\":0}").with(staff("CASHIER")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.details[0]").value("sizeBytes"));
+		mockMvc.perform(postJson(WASTE + "/nope/evidence", body).with(staff("CASHIER")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.details[0]").value("wasteId"));
+		verifyNoInteractions(evidence);
+
+		when(evidence.confirm(any(), any(), any())).thenThrow(new EvidenceRejectedException());
+		mockMvc.perform(post(path + "/" + UUID.randomUUID() + "/confirmation").with(staff("CASHIER")))
+				.andExpect(status().isUnprocessableEntity())
+				.andExpect(jsonPath("$.code").value("EVIDENCE_REJECTED"));
 	}
 
 	private static WasteRecord stored() {

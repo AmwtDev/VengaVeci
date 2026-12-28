@@ -42,6 +42,15 @@ waste:
       interval: ${WASTE_OUTBOX_RELAY_INTERVAL:1s}
       topic:
         waste-recorded: ${WASTE_RECORDED_TOPIC:waste.recorded.v1}
+  evidence:
+    # Private bucket for evidence photographs (AM-68); Terraform creates it in QA (AM-69).
+    bucket: ${WASTE_EVIDENCE_BUCKET:vengaveci-waste-evidence}
+    region: ${AWS_REGION:us-east-1}
+    # Set only for S3Mock: the endpoint the service uses, and the one put into presigned URLs for browsers.
+    endpoint: ${S3_ENDPOINT:}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:}
+    create-bucket: ${WASTE_EVIDENCE_CREATE_BUCKET:false}
+    url-ttl: ${WASTE_EVIDENCE_URL_TTL:5m}
 eureka:
   client:
     service-url:
