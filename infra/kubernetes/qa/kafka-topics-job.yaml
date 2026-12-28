@@ -1,0 +1,39 @@
+# Creates the Sprint 3 Kafka topics on Amazon MSK from inside EKS (AM-56). The brokers are private,
+# so Terraform cannot reach them. Every topic is created only when missing, so the job can run again.
+# Needs the ConfigMap qa-messaging-config with KAFKA_BOOTSTRAP_SERVERS set to the
+# msk_bootstrap_brokers Terraform output.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: qa-kafka-topics
+  namespace: vengaveci-qa
+spec:
+  backoffLimit: 5
+  ttlSecondsAfterFinished: 86400
+  template:
+    spec:
+      restartPolicy: Never
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+      containers:
+        - name: kafka-topics
+          image: apache/kafka:3.8.0
+          envFrom:
+            - configMapRef:
+                name: qa-messaging-config
+          command:
+            - /bin/bash
+            - -ceu
+            - |
+              for topic in sale.recorded.v1 sale.recorded.v1.dlq stock.adjusted.v1; do
+                /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" \
+                  --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 2
+              done
+              /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" --list
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 512Mi
