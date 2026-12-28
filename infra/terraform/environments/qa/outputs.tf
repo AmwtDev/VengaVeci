@@ -117,3 +117,18 @@ output "msk_bootstrap_brokers" {
   value       = try(aws_msk_cluster.events[0].bootstrap_brokers, null)
   description = "Plaintext MSK bootstrap brokers for clients inside EKS (KAFKA_BOOTSTRAP_SERVERS)."
 }
+
+output "catalog_database_endpoint" {
+  value       = aws_db_instance.catalog.address
+  description = "Private endpoint of the Visual Catalog PostgreSQL instance."
+}
+
+output "catalog_database_secret_arn" {
+  value       = aws_db_instance.catalog.master_user_secret[0].secret_arn
+  description = "Secrets Manager ARN of the Visual Catalog database master credentials."
+}
+
+output "inventory_sales_enabled" {
+  value       = var.enable_inventory_sales_data
+  description = "Whether the Inventory and POS Sales data and messaging resources exist, so their workloads can be deployed."
+}

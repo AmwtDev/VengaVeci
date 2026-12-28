@@ -1,0 +1,157 @@
+# Inventory and Stock Ledger and POS Sales (AM-56). Deploy QA applies this file only when the
+# Terraform variable enable_inventory_sales_data is on, because both services need Aurora, MSK and
+# DynamoDB. Images are filled in by envsubst.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inventory-kardex
+  namespace: vengaveci-qa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: inventory-kardex
+  template:
+    metadata:
+      labels:
+        app: inventory-kardex
+    spec:
+      containers:
+        - name: inventory-kardex
+          image: ${INVENTORY_IMAGE}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8084
+            - name: grpc
+              containerPort: 9084
+          envFrom:
+            - configMapRef:
+                name: qa-common-config
+            - configMapRef:
+                name: qa-inventory-config
+          env:
+            - name: SERVER_PORT
+              value: "8084"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_INVENTORY_DB_PASSWORD
+            - name: DB_MIGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_INVENTORY_MIGRATION_PASSWORD
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:MaxRAMPercentage=70
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8084
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8084
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8084
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 150m
+              memory: 384Mi
+            limits:
+              cpu: 750m
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: inventory-kardex
+  namespace: vengaveci-qa
+spec:
+  selector:
+    app: inventory-kardex
+  ports:
+    - name: http
+      port: 8084
+      targetPort: 8084
+    - name: grpc
+      port: 9084
+      targetPort: 9084
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pos-sales
+  namespace: vengaveci-qa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pos-sales
+  template:
+    metadata:
+      labels:
+        app: pos-sales
+    spec:
+      containers:
+        - name: pos-sales
+          image: ${SALES_IMAGE}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8085
+          envFrom:
+            - configMapRef:
+                name: qa-common-config
+            - configMapRef:
+                name: qa-sales-config
+          env:
+            - name: SERVER_PORT
+              value: "8085"
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:MaxRAMPercentage=70
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8085
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8085
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8085
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 150m
+              memory: 384Mi
+            limits:
+              cpu: 750m
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pos-sales
+  namespace: vengaveci-qa
+spec:
+  selector:
+    app: pos-sales
+  ports:
+    - name: http
+      port: 8085
+      targetPort: 8085
