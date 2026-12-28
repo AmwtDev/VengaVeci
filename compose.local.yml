@@ -164,9 +164,12 @@ services:
       DB_URL: jdbc:postgresql://inventory-microservice-db:5432/inventory
       DB_USERNAME: ${INVENTORY_DB_USER:?Set INVENTORY_DB_USER in .env.local}
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "127.0.0.1:${INVENTORY_SERVICE_PORT:-8084}:8084"
     depends_on:
+      kafka:
+        condition: service_started
       inventory-microservice-db:
         condition: service_healthy
       keycloak:
@@ -195,9 +198,12 @@ services:
       DYNAMODB_ENDPOINT: http://pos-sales-dynamodb:8000
       SALES_CREATE_TABLE: "true"
       CATALOG_SERVICE_URL: http://visual-catalog:8083
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     ports:
       - "127.0.0.1:${SALES_SERVICE_PORT:-8085}:8085"
     depends_on:
+      kafka:
+        condition: service_started
       pos-sales-dynamodb:
         condition: service_started
       visual-catalog:
@@ -277,6 +283,26 @@ services:
     profiles: ["microservices"]
     image: amazon/dynamodb-local:2.5.4
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+
+  # Single-node Kafka (KRaft) standing in for Amazon MSK. Containers use kafka:9092; the host uses 127.0.0.1:9094.
+  kafka:
+    profiles: ["microservices"]
+    image: apache/kafka-native:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://127.0.0.1:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "127.0.0.1:${KAFKA_HOST_PORT:-9094}:9094"
 
   n8n:
     profiles: ["automation"]

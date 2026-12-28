@@ -10,6 +10,7 @@ import java.util.UUID;
 
 import com.vengaveci.inventory.domain.Balance;
 import com.vengaveci.inventory.domain.Movement;
+import com.vengaveci.inventory.domain.MovementType;
 import com.vengaveci.inventory.domain.ReceiptLine;
 import com.vengaveci.inventory.domain.StockReceipt;
 
@@ -50,6 +51,26 @@ public interface StockLedgerRepository {
 			String correlationId);
 
 	Optional<StockReceipt> findReceipt(UUID tenantId, UUID receiptId);
+
+	/**
+	 * Records that an event was applied, in the caller's transaction. Returns false, recording nothing, when the
+	 * event was already applied; a concurrent delivery of the same event waits for the first one to finish.
+	 */
+	boolean markEventProcessed(UUID eventId, UUID tenantId, String eventType, Instant processedAt);
+
+	/**
+	 * Inserts a movement without a lot (SALE, WASTE, ADJUSTMENT) and moves the balance by {@code quantityDelta},
+	 * in the caller's transaction. The balance may go below zero. Returns the balance right after the movement.
+	 */
+	BigDecimal applyMovement(
+			UUID tenantId,
+			UUID productId,
+			MovementType type,
+			BigDecimal quantityDelta,
+			String referenceType,
+			String referenceId,
+			Instant occurredAt,
+			String correlationId);
 
 	/** Writes an event envelope to the outbox in the caller's transaction (ADR-005). */
 	void insertOutboxEvent(UUID tenantId, Map<String, Object> envelope);

@@ -18,12 +18,30 @@ spring:
     password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD}}
     placeholders:
       service_db_user: ${DB_USERNAME}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        isolation.level: read_committed
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+    listener:
+      ack-mode: record
   security:
     oauth2:
       resourceserver:
         jwt:
           issuer-uri: ${KEYCLOAK_ISSUER_URI}
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+inventory:
+  events:
+    enabled: ${INVENTORY_EVENTS_ENABLED:true}
+    sale-recorded-topic: ${SALE_RECORDED_TOPIC:sale.recorded.v1}
 eureka:
   client:
     service-url:

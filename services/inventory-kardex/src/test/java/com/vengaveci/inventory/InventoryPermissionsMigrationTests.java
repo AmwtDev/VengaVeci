@@ -82,6 +82,13 @@ class InventoryPermissionsMigrationTests {
 						forbidden);
 			}
 
+			statement.executeUpdate("INSERT INTO processed_event VALUES (gen_random_uuid(), " + TENANT
+					+ ", 'SaleRecorded.v1', now())");
+			assertEquals(INSUFFICIENT_PRIVILEGE, assertThrows(SQLException.class,
+					() -> statement.executeUpdate("DELETE FROM processed_event")).getSQLState());
+			assertEquals(INSUFFICIENT_PRIVILEGE, assertThrows(SQLException.class,
+					() -> statement.executeUpdate("UPDATE processed_event SET event_type = 'x'")).getSQLState());
+
 			assertEquals(UNIQUE_VIOLATION, assertThrows(SQLException.class, () -> statement.executeUpdate(
 					"INSERT INTO stock_receipt VALUES (gen_random_uuid(), " + TENANT
 							+ ", 'k1', repeat('b', 64), NULL, now(), 'owner', 'c2', now())")).getSQLState());

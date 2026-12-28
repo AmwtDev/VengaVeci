@@ -73,6 +73,27 @@ class InMemoryStockLedger implements StockLedgerRepository {
 		return onHand;
 	}
 
+	final java.util.Set<UUID> processedEvents = new java.util.HashSet<>();
+
+	@Override
+	public boolean markEventProcessed(UUID eventId, UUID tenantId, String eventType, Instant processedAt) {
+		return processedEvents.add(eventId);
+	}
+
+	@Override
+	public BigDecimal applyMovement(UUID tenantId, UUID productId, MovementType type, BigDecimal quantityDelta,
+			String referenceType, String referenceId, Instant occurredAt, String correlationId) {
+		receiveOrder.add(productId);
+		String key = tenantId + "/" + productId;
+		BigDecimal onHand = Optional.ofNullable(balances.get(key)).map(Balance::onHand)
+				.orElse(Quantities.normalize(BigDecimal.ZERO)).add(quantityDelta);
+		balances.put(key, new Balance(productId, onHand, Instant.now()));
+		movements.add(new Movement(++sequence, UUID.randomUUID(), productId, null, type, quantityDelta, onHand, null,
+				referenceType, referenceId, occurredAt));
+		movementTenants.put(sequence, tenantId);
+		return onHand;
+	}
+
 	private final Map<Long, UUID> movementTenants = new HashMap<>();
 
 	@Override
