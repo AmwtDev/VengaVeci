@@ -1,0 +1,43 @@
+server:
+  port: 8085
+
+spring:
+  application:
+    name: pos-sales
+  cloud:
+    config:
+      enabled: false
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+sales:
+  dynamodb:
+    # Terraform creates the table in QA and Production (AM-56).
+    table: ${SALES_TABLE_NAME:pos-sales}
+    region: ${AWS_REGION:us-east-1}
+    endpoint: ${DYNAMODB_ENDPOINT:}
+    create-table: ${SALES_CREATE_TABLE:false}
+  catalog:
+    base-url: ${CATALOG_SERVICE_URL}
+    timeout: ${CATALOG_TIMEOUT:2s}
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_SERVER_URL}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,dynamodb

@@ -179,6 +179,39 @@ services:
       retries: 6
     restart: unless-stopped
 
+  pos-sales:
+    profiles: ["microservices"]
+    image: vengaveci/pos-sales:local
+    build:
+      context: .
+      dockerfile: services/pos-sales/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      DYNAMODB_ENDPOINT: http://pos-sales-dynamodb:8000
+      SALES_CREATE_TABLE: "true"
+      CATALOG_SERVICE_URL: http://visual-catalog:8083
+    ports:
+      - "127.0.0.1:${SALES_SERVICE_PORT:-8085}:8085"
+    depends_on:
+      pos-sales-dynamodb:
+        condition: service_started
+      visual-catalog:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
   identity-microservice-db:
     profiles: ["microservices"]
     image: postgres:16.6-alpine
@@ -238,6 +271,12 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  # DynamoDB Local keeps sales in memory: they are lost when the container stops.
+  pos-sales-dynamodb:
+    profiles: ["microservices"]
+    image: amazon/dynamodb-local:2.5.4
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
 
   n8n:
     profiles: ["automation"]
