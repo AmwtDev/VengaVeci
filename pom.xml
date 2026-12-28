@@ -34,5 +34,6 @@
         <module>services/identity-tenant</module>
         <module>services/store-config</module>
         <module>services/service-registry</module>
+        <module>services/visual-catalog</module>
     </modules>
 </project>

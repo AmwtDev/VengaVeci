@@ -26,7 +26,7 @@ foreach ($line in Get-Content -LiteralPath $envFile) {
     }
 }
 
-foreach ($name in @('KEYCLOAK_ADMIN', 'KEYCLOAK_ADMIN_PASSWORD', 'KEYCLOAK_ISSUER_URI', 'IDENTITY_DB_USER', 'IDENTITY_DB_PASSWORD')) {
+foreach ($name in @('KEYCLOAK_ADMIN', 'KEYCLOAK_ADMIN_PASSWORD', 'KEYCLOAK_ISSUER_URI', 'IDENTITY_DB_USER', 'IDENTITY_DB_PASSWORD', 'CATALOG_DB_USER', 'CATALOG_DB_PASSWORD')) {
     if ([string]::IsNullOrWhiteSpace($values[$name]) -or $values[$name] -eq 'CHANGE_ME') {
         throw "Set $name to a local value in .env.local."
     }
@@ -116,7 +116,7 @@ if ([string]::IsNullOrWhiteSpace($clientSecret.value)) {
 $previousSecret = [Environment]::GetEnvironmentVariable('IDENTITY_CLIENT_SECRET', 'Process')
 try {
     $env:IDENTITY_CLIENT_SECRET = $clientSecret.value
-    & docker compose -f $composeFile --env-file $envFile --profile microservices up -d --build identity-tenant store-config
+    & docker compose -f $composeFile --env-file $envFile --profile microservices up -d --build identity-tenant store-config visual-catalog
     if ($LASTEXITCODE -ne 0) {
         throw 'Docker Compose failed to build or start the local microservices.'
     }
@@ -130,9 +130,11 @@ try {
 
 $identityPort = if ([string]::IsNullOrWhiteSpace($values['IDENTITY_SERVICE_PORT'])) { '8081' } else { $values['IDENTITY_SERVICE_PORT'] }
 $storesPort = if ([string]::IsNullOrWhiteSpace($values['STORE_SERVICE_PORT'])) { '8082' } else { $values['STORE_SERVICE_PORT'] }
+$catalogPort = if ([string]::IsNullOrWhiteSpace($values['CATALOG_SERVICE_PORT'])) { '8083' } else { $values['CATALOG_SERVICE_PORT'] }
 foreach ($service in @(
     @{ Name = 'identity-tenant'; Port = $identityPort },
-    @{ Name = 'store-config'; Port = $storesPort }
+    @{ Name = 'store-config'; Port = $storesPort },
+    @{ Name = 'visual-catalog'; Port = $catalogPort }
 )) {
     $healthDeadline = (Get-Date).AddMinutes(2)
     $serviceReady = $false
