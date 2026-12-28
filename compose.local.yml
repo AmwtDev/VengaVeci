@@ -221,6 +221,42 @@ services:
       retries: 6
     restart: unless-stopped
 
+  expenses-waste:
+    profiles: ["microservices"]
+    image: vengaveci/expenses-waste:local
+    build:
+      context: .
+      dockerfile: services/expenses-waste/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      WASTE_DB_USER: ${WASTE_DB_USER:?Set WASTE_DB_USER in .env.local}
+      WASTE_DB_PASSWORD: ${WASTE_DB_PASSWORD:?Set WASTE_DB_PASSWORD in .env.local}
+      DB_URL: jdbc:postgresql://waste-microservice-db:5432/waste
+      DB_USERNAME: ${WASTE_DB_USER:?Set WASTE_DB_USER in .env.local}
+      DB_PASSWORD: ${WASTE_DB_PASSWORD:?Set WASTE_DB_PASSWORD in .env.local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${WASTE_SERVICE_PORT:-8086}:8086"
+    depends_on:
+      kafka:
+        condition: service_started
+      waste-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8086/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
   identity-microservice-db:
     profiles: ["microservices"]
     image: postgres:16.6-alpine
@@ -275,6 +311,21 @@ services:
       POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.local}
     volumes:
       - inventory-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  waste-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: waste
+      POSTGRES_USER: ${WASTE_DB_USER:?Set WASTE_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${WASTE_DB_PASSWORD:?Set WASTE_DB_PASSWORD in .env.local}
+    volumes:
+      - waste-microservice-db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
       interval: 5s
@@ -346,4 +397,5 @@ volumes:
   store-microservice-db-data:
   catalog-microservice-db-data:
   inventory-microservice-db-data:
+  waste-microservice-db-data:
   n8n-data:

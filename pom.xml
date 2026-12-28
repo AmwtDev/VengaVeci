@@ -90,5 +90,6 @@
         <module>services/visual-catalog</module>
         <module>services/inventory-kardex</module>
         <module>services/pos-sales</module>
+        <module>services/expenses-waste</module>
     </modules>
 </project>

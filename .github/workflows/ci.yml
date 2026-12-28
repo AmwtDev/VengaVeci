@@ -88,9 +88,11 @@ jobs:
           CATALOG_DB_PASSWORD: ci-only-placeholder
           INVENTORY_DB_USER: ci_inventory
           INVENTORY_DB_PASSWORD: ci-only-placeholder
+          WASTE_DB_USER: ci_waste
+          WASTE_DB_PASSWORD: ci-only-placeholder
           IDENTITY_CLIENT_SECRET: ci-only-placeholder
         run: |
           docker compose -f compose.local.yml --profile microservices config --quiet
-          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog inventory-kardex pos-sales
+          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste
           docker build -f services/service-registry/Dockerfile -t vengaveci/service-registry:ci .
           docker build -f apps/web/Dockerfile -t vengaveci/web-bff:ci .

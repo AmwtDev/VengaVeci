@@ -79,6 +79,7 @@ See [`automation/n8n/README.md`](../../automation/n8n/README.md) to start n8n an
 | `CATALOG_SERVICE_URL` | `http://127.0.0.1:8083` | Visual Catalog base URL, proxied under `/api/catalog/` |
 | `INVENTORY_SERVICE_URL` | `http://127.0.0.1:8084` | Inventory and Stock Ledger base URL, proxied under `/api/inventory/` |
 | `SALES_SERVICE_URL` | `http://127.0.0.1:8085` | POS Sales base URL, proxied under `/api/sales/` |
+| `WASTE_SERVICE_URL` | `http://127.0.0.1:8086` | Expenses and Waste base URL, proxied under `/api/waste/` (for example `/api/waste/api/v1/expenses`) |
 | `N8N_EVENTS_WEBHOOK_URL` | empty | Optional local n8n webhook |
 
 The local Compose profile gives the two services separate PostgreSQL volumes and preserves the existing local database volumes. The BFF proxy is local development wiring, not the production API gateway.

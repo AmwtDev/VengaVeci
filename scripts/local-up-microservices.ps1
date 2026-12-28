@@ -26,7 +26,7 @@ foreach ($line in Get-Content -LiteralPath $envFile) {
     }
 }
 
-foreach ($name in @('KEYCLOAK_ADMIN', 'KEYCLOAK_ADMIN_PASSWORD', 'KEYCLOAK_ISSUER_URI', 'IDENTITY_DB_USER', 'IDENTITY_DB_PASSWORD', 'CATALOG_DB_USER', 'CATALOG_DB_PASSWORD', 'INVENTORY_DB_USER', 'INVENTORY_DB_PASSWORD')) {
+foreach ($name in @('KEYCLOAK_ADMIN', 'KEYCLOAK_ADMIN_PASSWORD', 'KEYCLOAK_ISSUER_URI', 'IDENTITY_DB_USER', 'IDENTITY_DB_PASSWORD', 'CATALOG_DB_USER', 'CATALOG_DB_PASSWORD', 'INVENTORY_DB_USER', 'INVENTORY_DB_PASSWORD', 'WASTE_DB_USER', 'WASTE_DB_PASSWORD')) {
     if ([string]::IsNullOrWhiteSpace($values[$name]) -or $values[$name] -eq 'CHANGE_ME') {
         throw "Set $name to a local value in .env.local."
     }
@@ -116,7 +116,7 @@ if ([string]::IsNullOrWhiteSpace($clientSecret.value)) {
 $previousSecret = [Environment]::GetEnvironmentVariable('IDENTITY_CLIENT_SECRET', 'Process')
 try {
     $env:IDENTITY_CLIENT_SECRET = $clientSecret.value
-    & docker compose -f $composeFile --env-file $envFile --profile microservices up -d --build identity-tenant store-config visual-catalog inventory-kardex pos-sales
+    & docker compose -f $composeFile --env-file $envFile --profile microservices up -d --build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste
     if ($LASTEXITCODE -ne 0) {
         throw 'Docker Compose failed to build or start the local microservices.'
     }
@@ -133,12 +133,14 @@ $storesPort = if ([string]::IsNullOrWhiteSpace($values['STORE_SERVICE_PORT'])) {
 $catalogPort = if ([string]::IsNullOrWhiteSpace($values['CATALOG_SERVICE_PORT'])) { '8083' } else { $values['CATALOG_SERVICE_PORT'] }
 $inventoryPort = if ([string]::IsNullOrWhiteSpace($values['INVENTORY_SERVICE_PORT'])) { '8084' } else { $values['INVENTORY_SERVICE_PORT'] }
 $salesPort = if ([string]::IsNullOrWhiteSpace($values['SALES_SERVICE_PORT'])) { '8085' } else { $values['SALES_SERVICE_PORT'] }
+$wastePort = if ([string]::IsNullOrWhiteSpace($values['WASTE_SERVICE_PORT'])) { '8086' } else { $values['WASTE_SERVICE_PORT'] }
 foreach ($service in @(
     @{ Name = 'identity-tenant'; Port = $identityPort },
     @{ Name = 'store-config'; Port = $storesPort },
     @{ Name = 'visual-catalog'; Port = $catalogPort },
     @{ Name = 'inventory-kardex'; Port = $inventoryPort },
-    @{ Name = 'pos-sales'; Port = $salesPort }
+    @{ Name = 'pos-sales'; Port = $salesPort },
+    @{ Name = 'expenses-waste'; Port = $wastePort }
 )) {
     $healthDeadline = (Get-Date).AddMinutes(2)
     $serviceReady = $false
