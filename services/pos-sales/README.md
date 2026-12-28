@@ -48,16 +48,27 @@ and these sort keys:
   their text order is time order and the list needs no second index.
 - `IDEMPOTENCY#{key}`: the sale ID and a SHA-256 hash of the request.
 - `OUTBOX#{eventId}`: the `SaleRecorded.v1` envelope (Event Catalog format),
-  with `publishStatus` `PENDING`.
+  with `publishStatus` `PENDING`. While pending, it also carries `GSI1PK =
+  OUTBOX#PENDING` and `GSI1SK = occurredAt#eventId`, which put it in the sparse
+  index `outbox-pending`.
 
 The three items are written in one `TransactWriteItems` call, each on the
-condition that it does not exist yet (ADR-005). The relay that publishes the
-outbox to MSK is AM-54; Inventory's consumer is AM-55.
+condition that it does not exist yet (ADR-005).
+
+The outbox relay (AM-54) reads `outbox-pending` oldest first every second,
+publishes each envelope to the Kafka topic `sale.recorded.v1` keyed by tenant,
+and, once the broker acknowledges it, sets `publishStatus` to `PUBLISHED` and
+removes it from the index. If Kafka is down, sales keep being recorded; the
+event stays pending, `publishAttempts` grows, and the next run tries again.
+Delivery is at least once: Inventory deduplicates by `eventId` (AM-55).
+`SALES_OUTBOX_RELAY_ENABLED=false` turns the relay off.
 
 ## Configuration
 
 Supply `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_JWK_SET_URI`, `EUREKA_SERVER_URL`,
-`CATALOG_SERVICE_URL`, and `AWS_REGION`. In AWS the DynamoDB client uses the
+`CATALOG_SERVICE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, and `AWS_REGION`. Other
+Kafka client settings (for example MSK authentication) can be passed as
+`SPRING_KAFKA_*` variables. In AWS the DynamoDB client uses the
 pod's IAM role and Terraform creates the table (AM-56). Locally,
 `compose.local.yml` starts `pos-sales-dynamodb` (DynamoDB Local, in memory, so
 sales are lost when it stops) and sets `DYNAMODB_ENDPOINT` and
@@ -67,7 +78,7 @@ table is missing.
 ## Verification
 
 Run `mvn -q verify` from the repository root with `-pl services/pos-sales -am`.
-Integration tests need Docker: DynamoDB Local 2.5.4 and Keycloak 24.0.5 with the
+Integration tests need Docker: DynamoDB Local 2.5.4, Kafka 3.8 and Keycloak 24.0.5 with the
 read-only realm export at `../../infra/keycloak/realm-export.json`; a stub
 stands in for Visual Catalog. Security and error-response classes are copied
 from the other services (OPEN-19).

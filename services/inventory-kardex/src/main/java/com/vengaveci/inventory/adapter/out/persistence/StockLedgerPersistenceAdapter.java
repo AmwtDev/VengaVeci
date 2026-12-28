@@ -154,6 +154,70 @@ public class StockLedgerPersistenceAdapter implements StockLedgerRepository {
 	}
 
 	@Override
+	public boolean markEventProcessed(UUID eventId, UUID tenantId, String eventType, Instant processedAt) {
+		return jdbc.update("""
+				INSERT INTO processed_event (event_id, tenant_id, event_type, processed_at)
+				VALUES (?, ?, ?, ?)
+				ON CONFLICT (event_id) DO NOTHING
+				""",
+				eventId,
+				tenantId,
+				eventType,
+				utc(processedAt)) == 1;
+	}
+
+	@Override
+	public BigDecimal applyMovement(
+			UUID tenantId,
+			UUID productId,
+			MovementType type,
+			BigDecimal quantityDelta,
+			String referenceType,
+			String referenceId,
+			Instant occurredAt,
+			String correlationId) {
+		Instant now = Instant.now();
+		BigDecimal balanceAfter = jdbc.queryForObject("""
+				INSERT INTO inventory_balance (tenant_id, product_id, on_hand, last_movement_sequence, updated_at)
+				VALUES (?, ?, ?, 0, ?)
+				ON CONFLICT (tenant_id, product_id) DO UPDATE
+					SET on_hand = inventory_balance.on_hand + EXCLUDED.on_hand,
+						updated_at = EXCLUDED.updated_at
+				RETURNING on_hand
+				""",
+				BigDecimal.class,
+				tenantId,
+				productId,
+				quantityDelta,
+				utc(now));
+		Long sequence = jdbc.queryForObject("""
+				INSERT INTO inventory_movement (
+					id, tenant_id, product_id, lot_id, movement_type, quantity_delta, balance_after,
+					unit_cost_cents, reference_type, reference_id, occurred_at, recorded_at, correlation_id
+				) VALUES (?, ?, ?, NULL, ?, ?, ?, NULL, ?, ?, ?, ?, ?)
+				RETURNING sequence
+				""",
+				Long.class,
+				UUID.randomUUID(),
+				tenantId,
+				productId,
+				type.name(),
+				quantityDelta,
+				balanceAfter,
+				referenceType,
+				referenceId,
+				utc(occurredAt),
+				utc(now),
+				correlationId);
+		jdbc.update(
+				"UPDATE inventory_balance SET last_movement_sequence = ? WHERE tenant_id = ? AND product_id = ?",
+				sequence,
+				tenantId,
+				productId);
+		return balanceAfter;
+	}
+
+	@Override
 	public Optional<StockReceipt> findReceipt(UUID tenantId, UUID receiptId) {
 		List<ReceivedLot> lots = jdbc.query("""
 				SELECT l.id, l.line_number, l.product_id, l.quantity_received, l.unit_cost_cents, l.expires_on,

@@ -11,15 +11,19 @@ import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeDefinition;
 import software.amazon.awssdk.services.dynamodb.model.BillingMode;
+import software.amazon.awssdk.services.dynamodb.model.GlobalSecondaryIndex;
 import software.amazon.awssdk.services.dynamodb.model.KeySchemaElement;
 import software.amazon.awssdk.services.dynamodb.model.KeyType;
+import software.amazon.awssdk.services.dynamodb.model.Projection;
+import software.amazon.awssdk.services.dynamodb.model.ProjectionType;
 import software.amazon.awssdk.services.dynamodb.model.ResourceNotFoundException;
 import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
 import software.amazon.awssdk.services.dynamodb.model.TableStatus;
 
 /**
  * The single sales table (01 Data Model by Service, section 3.5): PK = TENANT#{tenantId} and SK = SALE#{saleId},
- * IDEMPOTENCY#{key}, or OUTBOX#{eventId}. Terraform owns the table in QA and Production (AM-56); locally the
+ * IDEMPOTENCY#{key}, or OUTBOX#{eventId}. The sparse index outbox-pending (GSI1PK = OUTBOX#PENDING,
+ * GSI1SK = occurredAt#eventId) holds only unpublished outbox items, for the relay. Terraform owns the table in QA and Production (AM-56); locally the
  * service can create it when sales.dynamodb.create-table is true. Readiness is down while the table is missing.
  */
 @Component("dynamodb")
@@ -27,6 +31,9 @@ class SalesTable implements HealthIndicator {
 
 	static final String PARTITION_KEY = "PK";
 	static final String SORT_KEY = "SK";
+	static final String PENDING_INDEX = "outbox-pending";
+	static final String PENDING_PARTITION_KEY = "GSI1PK";
+	static final String PENDING_SORT_KEY = "GSI1SK";
 
 	private final DynamoDbClient dynamoDb;
 	private final String tableName;
@@ -60,10 +67,23 @@ class SalesTable implements HealthIndicator {
 							AttributeDefinition.builder().attributeName(PARTITION_KEY)
 									.attributeType(ScalarAttributeType.S).build(),
 							AttributeDefinition.builder().attributeName(SORT_KEY)
+									.attributeType(ScalarAttributeType.S).build(),
+							AttributeDefinition.builder().attributeName(PENDING_PARTITION_KEY)
+									.attributeType(ScalarAttributeType.S).build(),
+							AttributeDefinition.builder().attributeName(PENDING_SORT_KEY)
 									.attributeType(ScalarAttributeType.S).build())
 					.keySchema(
 							KeySchemaElement.builder().attributeName(PARTITION_KEY).keyType(KeyType.HASH).build(),
-							KeySchemaElement.builder().attributeName(SORT_KEY).keyType(KeyType.RANGE).build()));
+							KeySchemaElement.builder().attributeName(SORT_KEY).keyType(KeyType.RANGE).build())
+					.globalSecondaryIndexes(GlobalSecondaryIndex.builder()
+							.indexName(PENDING_INDEX)
+							.keySchema(
+									KeySchemaElement.builder().attributeName(PENDING_PARTITION_KEY)
+											.keyType(KeyType.HASH).build(),
+									KeySchemaElement.builder().attributeName(PENDING_SORT_KEY)
+											.keyType(KeyType.RANGE).build())
+							.projection(Projection.builder().projectionType(ProjectionType.ALL).build())
+							.build()));
 			dynamoDb.waiter().waitUntilTableExists(request -> request.tableName(tableName));
 		}
 	}

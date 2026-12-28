@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.io.IOException;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
@@ -38,8 +39,18 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.utility.MountableFile;
+
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.clients.producer.KafkaProducer;
+import org.apache.kafka.clients.producer.ProducerConfig;
+import org.apache.kafka.clients.producer.ProducerRecord;
+import org.apache.kafka.common.serialization.StringDeserializer;
+import org.apache.kafka.common.serialization.StringSerializer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 
@@ -83,6 +94,8 @@ class InventoryIntegrationTests {
 			.withUsername("inventory")
 			.withPassword("inventory_test_password");
 
+	private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka-native:3.8.0");
+
 	private static final GenericContainer<?> KEYCLOAK = new GenericContainer<>(
 			"quay.io/keycloak/keycloak:" + KEYCLOAK_VERSION)
 			.withEnv("KEYCLOAK_ADMIN", ADMIN_USERNAME)
@@ -121,17 +134,23 @@ class InventoryIntegrationTests {
 		if (POSTGRES.isRunning()) {
 			POSTGRES.stop();
 		}
+		if (KAFKA.isRunning()) {
+			KAFKA.stop();
+		}
 	}
 
 	@DynamicPropertySource
 	static void configureProperties(DynamicPropertyRegistry registry) {
 		POSTGRES.start();
+		KAFKA.start();
 		KEYCLOAK.start();
 		issuerUri = "http://" + KEYCLOAK.getHost() + ":" + KEYCLOAK.getMappedPort(8080) + "/realms/" + REALM;
 
 		registry.add("DB_URL", POSTGRES::getJdbcUrl);
 		registry.add("DB_USERNAME", POSTGRES::getUsername);
 		registry.add("DB_PASSWORD", POSTGRES::getPassword);
+		registry.add("KAFKA_BOOTSTRAP_SERVERS", KAFKA::getBootstrapServers);
+		registry.add("inventory.events.retry.max-elapsed", () -> "1s");
 		registry.add("KEYCLOAK_ISSUER_URI", () -> issuerUri);
 		registry.add("KEYCLOAK_JWK_SET_URI", () -> issuerUri + "/protocol/openid-connect/certs");
 		registry.add("CONFIG_SERVER_URL", () -> "");
@@ -303,6 +322,47 @@ class InventoryIntegrationTests {
 		assertEquals("VALIDATION_ERROR", response.body().get("code"));
 		assertEquals(List.of("items[0].quantity"), response.body().get("details"));
 		assertErrorShape(response.body());
+	}
+
+	@Test
+	@Order(7)
+	void saleRecordedEventsLowerTheStockOnceAndBadEventsGoToTheDeadLetterTopic() throws Exception {
+		BigDecimal before = onHand(TENANT_A, RICE);
+		String saleId = UUID.randomUUID().toString();
+		String eventId = UUID.randomUUID().toString();
+		String event = OBJECT_MAPPER.writeValueAsString(Map.of(
+				"eventId", eventId,
+				"eventType", "SaleRecorded.v1",
+				"schemaVersion", 1,
+				"occurredAt", "2026-12-28T16:00:00Z",
+				"tenantId", TENANT_A.toString(),
+				"aggregateType", "Sale",
+				"aggregateId", saleId,
+				"correlationId", "corr-sale",
+				"producer", "pos-sales",
+				"payload", Map.of("saleId", saleId, "totalCents", 250, "lines", List.of(
+						Map.of("productId", RICE.toString(), "quantity", "2.000", "unitPriceCents", 125,
+								"lineTotalCents", 250)))));
+		try (KafkaProducer<String, String> producer = producer()) {
+			producer.send(new ProducerRecord<>("sale.recorded.v1", TENANT_A.toString(), event)).get();
+			// The same event delivered again, as a relay retry would.
+			producer.send(new ProducerRecord<>("sale.recorded.v1", TENANT_A.toString(), event)).get();
+			producer.send(new ProducerRecord<>("sale.recorded.v1", TENANT_A.toString(), "not an event")).get();
+		}
+
+		List<ConsumerRecord<String, String>> deadLetters = readTopic("sale.recorded.v1.dlq", 1);
+		assertEquals("not an event", deadLetters.get(0).value());
+		awaitProcessed(eventId);
+		assertEquals(before.subtract(new BigDecimal("2.000")), onHand(TENANT_A, RICE));
+		assertEquals(1, jdbcTemplate.queryForObject(
+				"SELECT count(*) FROM inventory_movement WHERE movement_type = 'SALE' AND reference_id = ?",
+				Integer.class, saleId));
+
+		Response kardex = request(HttpMethod.GET, KARDEX + "?productId=" + RICE, ownerAToken, null, Map.of());
+		Map<String, Object> latest = items(kardex).get(0);
+		assertEquals("SALE", latest.get("type"));
+		assertEquals(-2.0, ((Number) latest.get("quantityDelta")).doubleValue());
+		assertEquals(saleId, latest.get("referenceId"));
 	}
 
 	@Test
@@ -618,6 +678,51 @@ class InventoryIntegrationTests {
 	private int outboxCount(UUID tenantId) {
 		return jdbcTemplate.queryForObject(
 				"SELECT count(*) FROM inventory_outbox WHERE tenant_id = ?", Integer.class, tenantId);
+	}
+
+	private BigDecimal onHand(UUID tenantId, UUID productId) {
+		return jdbcTemplate.queryForObject(
+				"SELECT on_hand FROM inventory_balance WHERE tenant_id = ? AND product_id = ?",
+				BigDecimal.class, tenantId, productId);
+	}
+
+	private void awaitProcessed(String eventId) throws InterruptedException {
+		long deadline = System.currentTimeMillis() + 30_000;
+		while (System.currentTimeMillis() < deadline) {
+			if (jdbcTemplate.queryForObject("SELECT count(*) FROM processed_event WHERE event_id = ?::uuid",
+					Integer.class, eventId) == 1) {
+				// Give a redelivery the chance to run; it must change nothing.
+				Thread.sleep(1_000);
+				return;
+			}
+			Thread.sleep(200);
+		}
+		throw new AssertionError("The sale event was not applied.");
+	}
+
+	private static KafkaProducer<String, String> producer() {
+		return new KafkaProducer<>(Map.of(
+				ProducerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
+				ProducerConfig.KEY_SERIALIZER_CLASS_CONFIG, StringSerializer.class,
+				ProducerConfig.VALUE_SERIALIZER_CLASS_CONFIG, StringSerializer.class));
+	}
+
+	private static List<ConsumerRecord<String, String>> readTopic(String topic, int expected) {
+		List<ConsumerRecord<String, String>> records = new ArrayList<>();
+		try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of(
+				ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
+				ConsumerConfig.GROUP_ID_CONFIG, "inventory-it-" + UUID.randomUUID(),
+				ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+				ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+				ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class))) {
+			consumer.subscribe(List.of(topic));
+			long deadline = System.currentTimeMillis() + 30_000;
+			while (records.size() < expected && System.currentTimeMillis() < deadline) {
+				consumer.poll(java.time.Duration.ofMillis(500)).forEach(records::add);
+			}
+		}
+		assertEquals(expected, records.size(), "records on " + topic);
+		return records;
 	}
 
 	private int movementCount() {

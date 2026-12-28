@@ -7,6 +7,17 @@ spring:
   cloud:
     config:
       enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 5000
   security:
     oauth2:
       resourceserver:
@@ -20,6 +31,12 @@ sales:
     region: ${AWS_REGION:us-east-1}
     endpoint: ${DYNAMODB_ENDPOINT:}
     create-table: ${SALES_CREATE_TABLE:false}
+  outbox:
+    relay:
+      enabled: ${SALES_OUTBOX_RELAY_ENABLED:true}
+      interval: ${SALES_OUTBOX_RELAY_INTERVAL:1s}
+      topic:
+        sale-recorded: ${SALE_RECORDED_TOPIC:sale.recorded.v1}
   catalog:
     base-url: ${CATALOG_SERVICE_URL}
     timeout: ${CATALOG_TIMEOUT:2s}

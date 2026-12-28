@@ -38,7 +38,13 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.annotation.DirtiesContext;
 import org.testcontainers.containers.GenericContainer;
+import org.testcontainers.kafka.KafkaContainer;
 import org.testcontainers.utility.MountableFile;
+
+import org.apache.kafka.clients.consumer.ConsumerConfig;
+import org.apache.kafka.clients.consumer.ConsumerRecord;
+import org.apache.kafka.clients.consumer.KafkaConsumer;
+import org.apache.kafka.common.serialization.StringDeserializer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.sun.net.httpserver.HttpServer;
@@ -85,6 +91,8 @@ class SalesIntegrationTests {
 			.withCommand("-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb")
 			.withExposedPorts(8000);
 
+	private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka-native:3.8.0");
+
 	/** Stands in for Visual Catalog: answers only for tenant A's products, as the catalog's tenant rules would. */
 	private static final StubCatalog CATALOG = new StubCatalog();
 
@@ -127,12 +135,16 @@ class SalesIntegrationTests {
 		if (DYNAMODB.isRunning()) {
 			DYNAMODB.stop();
 		}
+		if (KAFKA.isRunning()) {
+			KAFKA.stop();
+		}
 		CATALOG.stop();
 	}
 
 	@DynamicPropertySource
 	static void configureProperties(DynamicPropertyRegistry registry) {
 		DYNAMODB.start();
+		KAFKA.start();
 		KEYCLOAK.start();
 		CATALOG.start();
 		issuerUri = "http://" + KEYCLOAK.getHost() + ":" + KEYCLOAK.getMappedPort(8080) + "/realms/" + REALM;
@@ -142,6 +154,8 @@ class SalesIntegrationTests {
 		registry.add("SALES_CREATE_TABLE", () -> true);
 		registry.add("SALES_TABLE_NAME", () -> "pos-sales-test");
 		registry.add("CATALOG_SERVICE_URL", CATALOG::baseUrl);
+		registry.add("KAFKA_BOOTSTRAP_SERVERS", KAFKA::getBootstrapServers);
+		registry.add("SALES_OUTBOX_RELAY_INTERVAL", () -> "200ms");
 		registry.add("KEYCLOAK_ISSUER_URI", () -> issuerUri);
 		registry.add("KEYCLOAK_JWK_SET_URI", () -> issuerUri + "/protocol/openid-connect/certs");
 		registry.add("CONFIG_SERVER_URL", () -> "");
@@ -218,7 +232,15 @@ class SalesIntegrationTests {
 		Map<?, ?> envelope = parseMap(outbox.get(0).get("envelope").s());
 		assertEquals("SaleRecorded.v1", envelope.get("eventType"));
 		assertEquals(sale.body().get("saleId"), envelope.get("aggregateId"));
-		assertEquals("PENDING", outbox.get(0).get("publishStatus").s());
+
+		// The relay publishes the event to sale.recorded.v1, keyed by tenant, and marks the item published.
+		List<ConsumerRecord<String, String>> records = readTopic("sale.recorded.v1", 1);
+		assertEquals(TENANT_A.toString(), records.get(0).key());
+		assertEquals(envelope.get("eventId"), parseMap(records.get(0).value()).get("eventId"));
+		awaitPublished(TENANT_A, 1);
+		Map<String, AttributeValue> marked = itemsWithPrefix(TENANT_A, "OUTBOX#").get(0);
+		assertEquals("PUBLISHED", marked.get("publishStatus").s());
+		assertFalse(marked.containsKey("GSI1PK"), "A published item leaves the pending index.");
 	}
 
 	@Test
@@ -629,6 +651,44 @@ class SalesIntegrationTests {
 						":prefix", AttributeValue.fromS(prefix)))
 				.consistentRead(true))
 				.items();
+	}
+
+	private static List<ConsumerRecord<String, String>> readTopic(String topic, int expected) {
+		Map<String, Object> config = Map.of(
+				ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
+				ConsumerConfig.GROUP_ID_CONFIG, "sales-it-" + UUID.randomUUID(),
+				ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+				ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+				ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class);
+		List<ConsumerRecord<String, String>> records = new ArrayList<>();
+		try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(config)) {
+			consumer.subscribe(List.of(topic));
+			long deadline = System.currentTimeMillis() + 30_000;
+			while (records.size() < expected && System.currentTimeMillis() < deadline) {
+				consumer.poll(java.time.Duration.ofMillis(500)).forEach(records::add);
+			}
+		}
+		assertEquals(expected, records.size(), "records on " + topic);
+		return records;
+	}
+
+	private void awaitPublished(UUID tenantId, int expected) {
+		long deadline = System.currentTimeMillis() + 15_000;
+		while (System.currentTimeMillis() < deadline) {
+			long published = itemsWithPrefix(tenantId, "OUTBOX#").stream()
+					.filter(item -> "PUBLISHED".equals(item.get("publishStatus").s()))
+					.count();
+			if (published >= expected) {
+				return;
+			}
+			try {
+				Thread.sleep(200);
+			} catch (InterruptedException exception) {
+				Thread.currentThread().interrupt();
+				return;
+			}
+		}
+		throw new AssertionError("The outbox items were not marked published.");
 	}
 
 	private static void assertErrorShape(Map<String, Object> body) {

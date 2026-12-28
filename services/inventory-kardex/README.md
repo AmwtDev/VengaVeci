@@ -39,9 +39,18 @@ grants it, so CASHIER is denied there for now.
 ## Events
 
 Each receipt writes one `StockReceived.v1` envelope (Event Catalog format) to
-`inventory_outbox` in the same transaction (ADR-005). The relay that publishes
-the outbox to the event backbone is a later Sprint 3 story; until then the rows
-stay with `published_at` empty. `SaleRecorded.v1` handling comes with POS Sales.
+`inventory_outbox` in the same transaction (ADR-005). Publishing that outbox is
+not built yet; the rows stay with `published_at` empty.
+
+The service consumes `SaleRecorded.v1` from the Kafka topic `sale.recorded.v1`
+(consumer group `inventory-kardex`, AM-55). For each sale it inserts one `SALE`
+movement per product with a negative quantity, lowers the balance (which may go
+below zero, so no sale is lost), and records the event ID in `processed_event`,
+all in one transaction. The offset is committed after that transaction, and a
+redelivered event changes nothing. A failing event is retried with exponential
+backoff for up to 10 seconds and then sent to `sale.recorded.v1.dlq`; a
+malformed event goes there at once. `INVENTORY_EVENTS_ENABLED=false` turns the
+consumer off.
 
 ## Tenant isolation
 
@@ -54,7 +63,7 @@ product of another tenant shows no stock. A token without `tenant_id` receives
 ## Configuration
 
 Supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KEYCLOAK_ISSUER_URI`,
-`KEYCLOAK_JWK_SET_URI`, and `EUREKA_SERVER_URL`. Locally, `compose.local.yml`
+`KEYCLOAK_JWK_SET_URI`, `KAFKA_BOOTSTRAP_SERVERS`, and `EUREKA_SERVER_URL`. Locally, `compose.local.yml`
 starts `inventory-microservice-db` with `INVENTORY_DB_USER` and
 `INVENTORY_DB_PASSWORD` from `.env.local`. The default port is 8084. The QA
 deployment of this service is not configured yet (AM-56).
@@ -62,10 +71,10 @@ deployment of this service is not configured yet (AM-56).
 ## Verification
 
 Run `mvn -q verify` from the repository root with `-pl services/inventory-kardex -am`.
-Integration tests need Docker: PostgreSQL 16 and Keycloak 24.0.5 with the
+Integration tests need Docker: PostgreSQL 16, Kafka 3.8 and Keycloak 24.0.5 with the
 read-only realm export at `../../infra/keycloak/realm-export.json`.
 
 Flyway owns the schema: `V1` the ledger tables and outbox, `V2` the
-service-user grants. Keep applied migrations immutable. Security and
+service-user grants, `V3` `processed_event` (insert and read only). Keep applied migrations immutable. Security and
 error-response classes are copied from the other services; extracting them to
 a shared module is tracked as technical debt (OPEN-19).
