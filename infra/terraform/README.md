@@ -7,11 +7,12 @@ The QA environment is provisioned by Terraform and deployed by GitHub Actions af
 - A two-AZ VPC with public and private subnets and one NAT Gateway.
 - Amazon EKS with a two-node managed EC2 node group using the AWS Academy `LabRole`.
 - Private PostgreSQL RDS instances for Keycloak, Identity Tenant, and Store Config. RDS master credentials are managed by AWS Secrets Manager.
-- ECR repositories for the web BFF, Identity Tenant, Store Config, Eureka service registry, Inventory and POS Sales images.
+- ECR repositories for the web BFF, Identity Tenant, Store Config, Eureka service registry, Visual Catalog, Inventory and POS Sales images.
+- A private PostgreSQL RDS instance (`db.t3.micro`) for Visual Catalog, always on. DEC-02 names Supabase as the catalog's PaaS; until a Supabase project exists for QA, the catalog uses RDS like the other services, and moving it only changes `DB_URL` and the credentials.
 - A private, encrypted, versioned S3 bucket reserved for QA assets. S3 bucket names must be lowercase, so the configured name is normalized to `qa-vengaveci-assets-<account-id>`; it cannot be the mixed-case `QA-VengaVeci`.
 - An internal Application Load Balancer in front of EKS NodePort services.
 - An API Gateway HTTP API with a VPC Link to the internal ALB and a Regional custom domain using the issued ACM wildcard certificate.
-- A Secrets Manager secret, `vengaveci/qa/app-credentials`, with credentials that Terraform generates: the Keycloak admin password, the `web` and `identity-tenant` client secrets, the Keycloak, Identity and Store database role passwords, and the QA test login.
+- A Secrets Manager secret, `vengaveci/qa/app-credentials`, with credentials that Terraform generates: the Keycloak admin password, the `web` and `identity-tenant` client secrets, the Keycloak, Identity, Store, Visual Catalog and Inventory database role passwords, and the QA test login.
 - A private, versioned S3 bucket for Terraform state: `vengaveci-qa-tfstate-<last 4 digits of the account>` (DEC-46). The workflow derives the name from the active AWS session and creates the bucket if it is missing.
 
 The public hostname is `qa.vengaveci-qa.dns.army`. After the first successful apply, create a Dynv6 CNAME with name `qa` and data equal to the API Gateway regional domain target from the Terraform output. The ACM validation CNAME is a separate record and must remain in DNS.
@@ -36,7 +37,7 @@ kubectl -n vengaveci-qa create configmap qa-messaging-config \
 kubectl apply -f infra/kubernetes/qa/kafka-topics-job.yaml
 ```
 
-The Deploy QA workflow does not build, configure or roll out Inventory and POS Sales yet: database roles for Inventory, the workloads and this job are still to be wired. The Production root only has the network so far; these resources go there with the same settings after QA is verified.
+To turn these resources on, set the GitHub Actions **variable** `QA_ENABLE_INVENTORY_SALES` to `true` in the `qa` environment (Settings, Environments, qa, Variables) and run Deploy QA. Deploy QA passes it to Terraform as `enable_inventory_sales_data`. A run notices when the variable no longer matches what is deployed and then provisions and deploys everything. With the variable on, Deploy QA also creates the database roles for Inventory, writes `qa-messaging-config`, runs the topics job and rolls out Inventory and POS Sales (`infra/kubernetes/qa/workloads-inventory-sales.yaml`). Setting it back to `false` destroys Aurora, MSK and the sales table on the next run and removes the two workloads; the sales and stock data are lost. The Production root only has the network so far; these resources go there with the same settings after QA is verified.
 
 ## GitHub configuration
 
@@ -46,7 +47,7 @@ Create a GitHub Actions environment named `qa` with three Secrets, copied from A
 - `AWS_SECRET_ACCESS_KEY`
 - `AWS_SESSION_TOKEN`
 
-No environment Variables are needed. AWS Academy credentials are temporary; update these three secrets before each deployment when the lab session has expired. Never paste them into chat or commit them.
+The only optional environment Variable is `QA_ENABLE_INVENTORY_SALES` (see below). AWS Academy credentials are temporary; update these three secrets before each deployment when the lab session has expired. Never paste them into chat or commit them.
 
 Everything else comes from Terraform or the AWS session:
 
@@ -74,6 +75,7 @@ The secret is deleted without a recovery window on `terraform destroy`, so a lat
 - EKS is private-only between deployments. The workflow temporarily enables the public API endpoint for its own runner IPv4 `/32`, deploys workloads, and closes public access in an unconditional cleanup step. It never opens the endpoint to `0.0.0.0/0` and does not require a fixed runner CIDR GitHub variable.
 - If AWS Academy denies any EKS, RDS, API Gateway VPC Link, ECR, or Secrets Manager action, the workflow stops with the denied operation; the lab role may require additional permissions or quotas.
 - The first deployment uses the existing EKS managed EC2 node group. Fargate is not provisioned; it is a separate compute profile and can be evaluated for background workers later.
+- Visual Catalog always runs in QA; Inventory and POS Sales run only while `QA_ENABLE_INVENTORY_SALES` is `true`. None of them has a public route of its own: after signing in, the BFF proxies `/api/catalog/`, `/api/inventory/` and `/api/sales/` to them with the session's token, for example `https://qa.vengaveci-qa.dns.army/api/catalog/api/v1/catalog/templates`.
 - The frontend and BFF are deployed together as the `web-bff` container because the current login flow needs server-side OAuth state and token handling. The private S3 bucket is reserved for future assets; it does not serve the web app or have application access configured yet.
 - Database master credentials are fetched from AWS Secrets Manager into a temporary Kubernetes secret for the database-role bootstrap job, then deleted. The application pods only receive service and migration credentials.
 - The application credentials are read from the `vengaveci/qa/app-credentials` secret during the deployment step, masked in the log, and written to the `qa-app-secrets` and `qa-db-app-passwords` Kubernetes secrets.

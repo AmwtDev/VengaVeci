@@ -1,5 +1,5 @@
 resource "aws_ecr_repository" "service" {
-  for_each = toset(["identity-tenant", "store-config", "service-registry", "web-bff", "inventory-kardex", "pos-sales"])
+  for_each = toset(["identity-tenant", "store-config", "service-registry", "web-bff", "visual-catalog", "inventory-kardex", "pos-sales"])
 
   name                 = "vengaveci-${var.environment}-${each.key}"
   image_tag_mutability = "IMMUTABLE"

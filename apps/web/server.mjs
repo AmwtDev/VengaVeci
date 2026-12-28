@@ -21,6 +21,9 @@ const pendingLogins = new Map();
 const services = {
   '/api/identity/': process.env.IDENTITY_SERVICE_URL || 'http://127.0.0.1:8081',
   '/api/stores/': process.env.STORE_SERVICE_URL || 'http://127.0.0.1:8082',
+  '/api/catalog/': process.env.CATALOG_SERVICE_URL || 'http://127.0.0.1:8083',
+  '/api/inventory/': process.env.INVENTORY_SERVICE_URL || 'http://127.0.0.1:8084',
+  '/api/sales/': process.env.SALES_SERVICE_URL || 'http://127.0.0.1:8085',
 };
 
 function randomToken(bytes = 32) {
@@ -408,5 +411,8 @@ server.listen(port, host, () => {
   console.log(`Frontend origin: ${origin}`);
   console.log(`Identity API: ${services['/api/identity/']}`);
   console.log(`Stores API:   ${services['/api/stores/']}`);
+  console.log(`Catalog API:  ${services['/api/catalog/']}`);
+  console.log(`Inventory API: ${services['/api/inventory/']}`);
+  console.log(`Sales API:    ${services['/api/sales/']}`);
   console.log(`Cookie HttpOnly/SameSite=Strict${secureCookie ? '/Secure' : ' (Secure se activa en producción HTTPS)'}`);
 });

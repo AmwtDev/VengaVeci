@@ -35,6 +35,9 @@ jobs:
       AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
       TF_VAR_region: us-east-1
       TF_VAR_environment: qa
+      # Aurora, MSK and DynamoDB for Inventory and POS Sales cost the most, so they are off until
+      # the qa environment variable QA_ENABLE_INVENTORY_SALES is set to true (AM-56).
+      TF_VAR_enable_inventory_sales_data: ${{ vars.QA_ENABLE_INVENTORY_SALES == 'true' }}
 
     steps:
       - name: Check out QA source
@@ -152,7 +155,23 @@ jobs:
                 echo 'QA_RUN_DB_BOOTSTRAP=true'
                 echo 'QA_RUN_KEYCLOAK_BOOTSTRAP=true'
                 echo 'QA_DEPLOY_WORKLOADS=true'
-                echo 'QA_BUILD_SERVICES=service-registry identity-tenant store-config web-bff'
+                echo 'QA_BUILD_SERVICES=service-registry identity-tenant store-config web-bff visual-catalog inventory-kardex pos-sales'
+              } >> "$GITHUB_ENV"
+            fi
+          fi
+          if [[ "$QA_RUN_TERRAFORM" != 'true' ]]; then
+            # Turning QA_ENABLE_INVENTORY_SALES on or off changes no file, so compare it with the state.
+            deployed_flag="$(jq -r '.inventory_sales_enabled.value // false' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            if [[ "$deployed_flag" != "$TF_VAR_enable_inventory_sales_data" ]]; then
+              echo "::notice::QA_ENABLE_INVENTORY_SALES is now $TF_VAR_enable_inventory_sales_data, so this run provisions and deploys everything."
+              QA_RUN_TERRAFORM=true
+              {
+                echo 'QA_DEPLOY_MODE=full'
+                echo 'QA_RUN_TERRAFORM=true'
+                echo 'QA_RUN_DB_BOOTSTRAP=true'
+                echo 'QA_RUN_KEYCLOAK_BOOTSTRAP=true'
+                echo 'QA_DEPLOY_WORKLOADS=true'
+                echo 'QA_BUILD_SERVICES=service-registry identity-tenant store-config web-bff visual-catalog inventory-kardex pos-sales'
               } >> "$GITHUB_ENV"
             fi
           fi
@@ -209,6 +228,9 @@ jobs:
               identity-tenant) build_and_push identity-tenant services/identity-tenant/Dockerfile ;;
               store-config) build_and_push store-config services/store-config/Dockerfile ;;
               service-registry) build_and_push service-registry services/service-registry/Dockerfile ;;
+              visual-catalog) build_and_push visual-catalog services/visual-catalog/Dockerfile ;;
+              inventory-kardex) build_and_push inventory-kardex services/inventory-kardex/Dockerfile ;;
+              pos-sales) build_and_push pos-sales services/pos-sales/Dockerfile ;;
               *) echo "No Dockerfile is mapped for $service." >&2; exit 1 ;;
             esac
           done
@@ -249,7 +271,9 @@ jobs:
           app_secret="$(aws secretsmanager get-secret-value --secret-id "$app_secret_arn" --query SecretString --output text)"
           for name in QA_KEYCLOAK_ADMIN_PASSWORD QA_WEB_CLIENT_SECRET QA_IDENTITY_CLIENT_SECRET \
             QA_KEYCLOAK_DB_PASSWORD QA_IDENTITY_DB_PASSWORD QA_IDENTITY_MIGRATION_PASSWORD \
-            QA_STORE_DB_PASSWORD QA_STORE_MIGRATION_PASSWORD QA_TEST_USER_PASSWORD; do
+            QA_STORE_DB_PASSWORD QA_STORE_MIGRATION_PASSWORD QA_TEST_USER_PASSWORD \
+            QA_CATALOG_DB_PASSWORD QA_CATALOG_MIGRATION_PASSWORD QA_INVENTORY_DB_PASSWORD \
+            QA_INVENTORY_MIGRATION_PASSWORD; do
             value="$(jq -r --arg name "$name" '.[$name] // empty' <<< "$app_secret")"
             [[ -n "$value" ]] || { echo "The app credentials secret has no $name." >&2; exit 1; }
             echo "::add-mask::$value"
@@ -273,6 +297,14 @@ jobs:
           keycloak_host="$(jq -r '.keycloak_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
           identity_host="$(jq -r '.identity_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
           store_host="$(jq -r '.store_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          catalog_host="$(jq -r '.catalog_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          inventory_sales_enabled="$(jq -r '.inventory_sales_enabled.value // false' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          inventory_host=''
+          if [[ "$inventory_sales_enabled" == 'true' ]]; then
+            inventory_host="$(jq -r '.inventory_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            kafka_bootstrap="$(jq -r '.msk_bootstrap_brokers.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            sales_table="$(jq -r '.pos_sales_table_name.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          fi
           kubectl create configmap qa-keycloak-config -n vengaveci-qa \
             --from-literal=KC_DB=postgres \
             --from-literal=KC_DB_URL="jdbc:postgresql://$keycloak_host:5432/keycloak" \
@@ -311,11 +343,40 @@ jobs:
             --from-literal=KEYCLOAK_WEB_CLIENT_ID=web \
             --from-literal=IDENTITY_SERVICE_URL=http://identity-tenant:8081 \
             --from-literal=STORE_SERVICE_URL=http://store-config:8082 \
+            --from-literal=CATALOG_SERVICE_URL=http://visual-catalog:8083 \
+            --from-literal=INVENTORY_SERVICE_URL=http://inventory-kardex:8084 \
+            --from-literal=SALES_SERVICE_URL=http://pos-sales:8085 \
             --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap qa-catalog-config -n vengaveci-qa \
+            --from-literal=DB_URL="jdbc:postgresql://$catalog_host:5432/catalog" \
+            --from-literal=DB_USERNAME=catalog_app \
+            --from-literal=DB_MIGRATION_USERNAME=catalog_migrator \
+            --dry-run=client -o yaml | kubectl apply -f -
+          if [[ "$inventory_sales_enabled" == 'true' ]]; then
+            kubectl create configmap qa-inventory-config -n vengaveci-qa \
+              --from-literal=DB_URL="jdbc:postgresql://$inventory_host:5432/inventory" \
+              --from-literal=DB_USERNAME=inventory_app \
+              --from-literal=DB_MIGRATION_USERNAME=inventory_migrator \
+              --from-literal=KAFKA_BOOTSTRAP_SERVERS="$kafka_bootstrap" \
+              --from-literal=INVENTORY_GRPC_PORT=9084 \
+              --dry-run=client -o yaml | kubectl apply -f -
+            kubectl create configmap qa-sales-config -n vengaveci-qa \
+              --from-literal=KAFKA_BOOTSTRAP_SERVERS="$kafka_bootstrap" \
+              --from-literal=SALES_TABLE_NAME="$sales_table" \
+              --from-literal=AWS_REGION="$AWS_REGION" \
+              --from-literal=INVENTORY_GRPC_TARGET=inventory-kardex:9084 \
+              --from-literal=CATALOG_SERVICE_URL=http://visual-catalog:8083 \
+              --dry-run=client -o yaml | kubectl apply -f -
+            kubectl create configmap qa-messaging-config -n vengaveci-qa \
+              --from-literal=KAFKA_BOOTSTRAP_SERVERS="$kafka_bootstrap" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          fi
           kubectl create configmap qa-database-config -n vengaveci-qa \
             --from-literal=KEYCLOAK_DB_HOST="$keycloak_host" \
             --from-literal=IDENTITY_DB_HOST="$identity_host" \
             --from-literal=STORE_DB_HOST="$store_host" \
+            --from-literal=CATALOG_DB_HOST="$catalog_host" \
+            --from-literal=INVENTORY_DB_HOST="$inventory_host" \
             --dry-run=client -o yaml | kubectl apply -f -
           kubectl create configmap qa-keycloak-bootstrap-config -n vengaveci-qa \
             --from-literal=QA_HOSTNAME="$QA_HOSTNAME" \
@@ -351,22 +412,39 @@ jobs:
             --from-literal=QA_IDENTITY_MIGRATION_PASSWORD="$QA_IDENTITY_MIGRATION_PASSWORD" \
             --from-literal=QA_STORE_DB_PASSWORD="$QA_STORE_DB_PASSWORD" \
             --from-literal=QA_STORE_MIGRATION_PASSWORD="$QA_STORE_MIGRATION_PASSWORD" \
+            --from-literal=QA_CATALOG_DB_PASSWORD="$QA_CATALOG_DB_PASSWORD" \
+            --from-literal=QA_CATALOG_MIGRATION_PASSWORD="$QA_CATALOG_MIGRATION_PASSWORD" \
+            --from-literal=QA_INVENTORY_DB_PASSWORD="$QA_INVENTORY_DB_PASSWORD" \
+            --from-literal=QA_INVENTORY_MIGRATION_PASSWORD="$QA_INVENTORY_MIGRATION_PASSWORD" \
             --dry-run=client -o yaml | kubectl apply -f -
           if [[ "$QA_RUN_DB_BOOTSTRAP" == 'true' ]]; then
             keycloak_admin_arn="$(jq -r '.keycloak_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
             identity_admin_arn="$(jq -r '.identity_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
             store_admin_arn="$(jq -r '.store_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            catalog_admin_arn="$(jq -r '.catalog_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
             keycloak_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$keycloak_admin_arn" --query SecretString --output text)"
             identity_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$identity_admin_arn" --query SecretString --output text)"
             store_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$store_admin_arn" --query SecretString --output text)"
+            catalog_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$catalog_admin_arn" --query SecretString --output text)"
             keycloak_admin_db_user="$(jq -r .username <<< "$keycloak_admin_secret")"
             keycloak_admin_db_password="$(jq -r .password <<< "$keycloak_admin_secret")"
             identity_admin_db_user="$(jq -r .username <<< "$identity_admin_secret")"
             identity_admin_db_password="$(jq -r .password <<< "$identity_admin_secret")"
             store_admin_db_user="$(jq -r .username <<< "$store_admin_secret")"
             store_admin_db_password="$(jq -r .password <<< "$store_admin_secret")"
-            for value in "$keycloak_admin_db_password" "$identity_admin_db_password" "$store_admin_db_password"; do
-              echo "::add-mask::$value"
+            catalog_admin_db_user="$(jq -r .username <<< "$catalog_admin_secret")"
+            catalog_admin_db_password="$(jq -r .password <<< "$catalog_admin_secret")"
+            inventory_admin_db_user=''
+            inventory_admin_db_password=''
+            if [[ "$inventory_sales_enabled" == 'true' ]]; then
+              inventory_admin_arn="$(jq -r '.inventory_database_master_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+              inventory_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$inventory_admin_arn" --query SecretString --output text)"
+              inventory_admin_db_user="$(jq -r .username <<< "$inventory_admin_secret")"
+              inventory_admin_db_password="$(jq -r .password <<< "$inventory_admin_secret")"
+            fi
+            for value in "$keycloak_admin_db_password" "$identity_admin_db_password" "$store_admin_db_password" \
+              "$catalog_admin_db_password" "$inventory_admin_db_password"; do
+              if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
             done
 
             kubectl create secret generic qa-db-admin-bootstrap -n vengaveci-qa \
@@ -376,6 +454,10 @@ jobs:
               --from-literal=IDENTITY_DB_ADMIN_PASSWORD="$identity_admin_db_password" \
               --from-literal=STORE_DB_ADMIN_USERNAME="$store_admin_db_user" \
               --from-literal=STORE_DB_ADMIN_PASSWORD="$store_admin_db_password" \
+              --from-literal=CATALOG_DB_ADMIN_USERNAME="$catalog_admin_db_user" \
+              --from-literal=CATALOG_DB_ADMIN_PASSWORD="$catalog_admin_db_password" \
+              --from-literal=INVENTORY_DB_ADMIN_USERNAME="$inventory_admin_db_user" \
+              --from-literal=INVENTORY_DB_ADMIN_PASSWORD="$inventory_admin_db_password" \
               --dry-run=client -o yaml | kubectl apply -f -
 
             kubectl delete job qa-database-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
@@ -407,12 +489,32 @@ jobs:
           IDENTITY_IMAGE="$(image_for identity-tenant)"
           STORE_IMAGE="$(image_for store-config)"
           WEB_IMAGE="$(image_for web-bff)"
-          export SERVICE_REGISTRY_IMAGE IDENTITY_IMAGE STORE_IMAGE WEB_IMAGE
-          envsubst '${SERVICE_REGISTRY_IMAGE} ${IDENTITY_IMAGE} ${STORE_IMAGE} ${WEB_IMAGE}' \
+          CATALOG_IMAGE="$(image_for visual-catalog)"
+          export SERVICE_REGISTRY_IMAGE IDENTITY_IMAGE STORE_IMAGE WEB_IMAGE CATALOG_IMAGE
+          envsubst '${SERVICE_REGISTRY_IMAGE} ${IDENTITY_IMAGE} ${STORE_IMAGE} ${WEB_IMAGE} ${CATALOG_IMAGE}' \
             < infra/kubernetes/qa/workloads.yaml > "$RUNNER_TEMP/workloads.yaml"
           kubectl apply -f "$RUNNER_TEMP/workloads.yaml"
 
-          for deployment in service-registry keycloak identity-tenant store-config web-bff; do
+          deployments='service-registry keycloak identity-tenant store-config visual-catalog web-bff'
+          if [[ "$inventory_sales_enabled" == 'true' ]]; then
+            # Topics first: the services do not create them (auto-creation is off on MSK).
+            kubectl delete job qa-kafka-topics -n vengaveci-qa --ignore-not-found --wait=true
+            kubectl apply -f infra/kubernetes/qa/kafka-topics-job.yaml
+            kubectl wait --for=condition=complete job/qa-kafka-topics -n vengaveci-qa --timeout=10m
+            INVENTORY_IMAGE="$(image_for inventory-kardex)"
+            SALES_IMAGE="$(image_for pos-sales)"
+            export INVENTORY_IMAGE SALES_IMAGE
+            envsubst '${INVENTORY_IMAGE} ${SALES_IMAGE}' \
+              < infra/kubernetes/qa/workloads-inventory-sales.yaml > "$RUNNER_TEMP/workloads-inventory-sales.yaml"
+            kubectl apply -f "$RUNNER_TEMP/workloads-inventory-sales.yaml"
+            deployments="$deployments inventory-kardex pos-sales"
+          else
+            # Their data resources are off (or were just destroyed), so the workloads cannot run.
+            kubectl delete deployment,service inventory-kardex pos-sales -n vengaveci-qa --ignore-not-found
+            echo 'Inventory and POS Sales are off: set the qa variable QA_ENABLE_INVENTORY_SALES to true to deploy them.'
+          fi
+
+          for deployment in $deployments; do
             kubectl rollout status "deployment/$deployment" -n vengaveci-qa --timeout=15m
           done
 

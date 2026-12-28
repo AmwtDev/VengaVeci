@@ -317,6 +317,86 @@ spec:
 apiVersion: apps/v1
 kind: Deployment
 metadata:
+  name: visual-catalog
+  namespace: vengaveci-qa
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: visual-catalog
+  template:
+    metadata:
+      labels:
+        app: visual-catalog
+    spec:
+      containers:
+        - name: visual-catalog
+          image: ${CATALOG_IMAGE}
+          imagePullPolicy: Always
+          ports:
+            - name: http
+              containerPort: 8083
+          envFrom:
+            - configMapRef:
+                name: qa-common-config
+            - configMapRef:
+                name: qa-catalog-config
+          env:
+            - name: SERVER_PORT
+              value: "8083"
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_CATALOG_DB_PASSWORD
+            - name: DB_MIGRATION_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: qa-db-app-passwords
+                  key: QA_CATALOG_MIGRATION_PASSWORD
+            - name: JAVA_TOOL_OPTIONS
+              value: -XX:MaxRAMPercentage=70
+          startupProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8083
+            periodSeconds: 10
+            failureThreshold: 30
+          readinessProbe:
+            httpGet:
+              path: /actuator/health/readiness
+              port: 8083
+            periodSeconds: 10
+            failureThreshold: 12
+          livenessProbe:
+            httpGet:
+              path: /actuator/health/liveness
+              port: 8083
+            periodSeconds: 20
+          resources:
+            requests:
+              cpu: 150m
+              memory: 384Mi
+            limits:
+              cpu: 750m
+              memory: 768Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: visual-catalog
+  namespace: vengaveci-qa
+spec:
+  selector:
+    app: visual-catalog
+  ports:
+    - name: http
+      port: 8083
+      targetPort: 8083
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
   name: web-bff
   namespace: vengaveci-qa
 spec:

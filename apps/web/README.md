@@ -76,6 +76,9 @@ See [`automation/n8n/README.md`](../../automation/n8n/README.md) to start n8n an
 | `KEYCLOAK_BACKCHANNEL_ISSUER_URI` | same as issuer | Internal Keycloak URL for token and refresh exchanges |
 | `IDENTITY_SERVICE_URL` | `http://127.0.0.1:8081` | Identity service base URL |
 | `STORE_SERVICE_URL` | `http://127.0.0.1:8082` | Stores service base URL |
+| `CATALOG_SERVICE_URL` | `http://127.0.0.1:8083` | Visual Catalog base URL, proxied under `/api/catalog/` |
+| `INVENTORY_SERVICE_URL` | `http://127.0.0.1:8084` | Inventory and Stock Ledger base URL, proxied under `/api/inventory/` |
+| `SALES_SERVICE_URL` | `http://127.0.0.1:8085` | POS Sales base URL, proxied under `/api/sales/` |
 | `N8N_EVENTS_WEBHOOK_URL` | empty | Optional local n8n webhook |
 
 The local Compose profile gives the two services separate PostgreSQL volumes and preserves the existing local database volumes. The BFF proxy is local development wiring, not the production API gateway.

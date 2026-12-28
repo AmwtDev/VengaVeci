@@ -10,7 +10,7 @@ base="${1:-}"
 head="${2:?head commit is required}"
 force_full="${3:-false}"
 
-all_services="service-registry identity-tenant store-config web-bff"
+all_services="service-registry identity-tenant store-config web-bff visual-catalog inventory-kardex pos-sales"
 
 # Files that each service image is built from (see each Dockerfile).
 java_shared='^(pom\.xml|services/[^/]+/pom\.xml)$'
@@ -19,6 +19,9 @@ service_paths() {
     service-registry) echo "^services/service-registry/|$java_shared" ;;
     identity-tenant) echo "^services/identity-tenant/|$java_shared" ;;
     store-config) echo "^services/store-config/|$java_shared" ;;
+    visual-catalog) echo "^services/visual-catalog/|$java_shared" ;;
+    inventory-kardex) echo "^services/inventory-kardex/|^contracts/proto/|$java_shared" ;;
+    pos-sales) echo "^services/pos-sales/|^contracts/proto/|$java_shared" ;;
     web-bff) echo '^apps/web/|^(package\.json|package-lock\.json|services/[^/]+/package\.json)$' ;;
     *) echo "Unknown service $1" >&2; return 1 ;;
   esac

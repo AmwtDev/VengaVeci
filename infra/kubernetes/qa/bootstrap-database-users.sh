@@ -43,3 +43,16 @@ bootstrap_app_database \
   "$STORE_DB_ADMIN_USERNAME" "$STORE_DB_ADMIN_PASSWORD" \
   store_migrator "$QA_STORE_MIGRATION_PASSWORD" \
   store_app "$QA_STORE_DB_PASSWORD"
+bootstrap_app_database \
+  "$CATALOG_DB_HOST" catalog \
+  "$CATALOG_DB_ADMIN_USERNAME" "$CATALOG_DB_ADMIN_PASSWORD" \
+  catalog_migrator "$QA_CATALOG_MIGRATION_PASSWORD" \
+  catalog_app "$QA_CATALOG_DB_PASSWORD"
+# Inventory's Aurora cluster exists only while enable_inventory_sales_data is on.
+if [ -n "${INVENTORY_DB_HOST:-}" ]; then
+  bootstrap_app_database \
+    "$INVENTORY_DB_HOST" inventory \
+    "$INVENTORY_DB_ADMIN_USERNAME" "$INVENTORY_DB_ADMIN_PASSWORD" \
+    inventory_migrator "$QA_INVENTORY_MIGRATION_PASSWORD" \
+    inventory_app "$QA_INVENTORY_DB_PASSWORD"
+fi
