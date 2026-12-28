@@ -44,6 +44,7 @@ inventory:
   events:
     enabled: ${INVENTORY_EVENTS_ENABLED:true}
     sale-recorded-topic: ${SALE_RECORDED_TOPIC:sale.recorded.v1}
+    waste-recorded-topic: ${WASTE_RECORDED_TOPIC:waste.recorded.v1}
 eureka:
   client:
     service-url:
