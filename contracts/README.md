@@ -7,6 +7,7 @@ These OpenAPI 3.0.3 files are the contract source of truth for Sprint 1 Identity
 - `openapi/identity-tenant.yaml` — 8 Identity and Tenants operations.
 - `openapi/store-config.yaml` — 4 Stores and Configuration owner operations.
 - `openapi/visual-catalog.yaml` — 8 Visual Catalog operations (Sprint 2, AM-39). Only `POST /api/v1/catalog/products` is in the API specification today; the others are proposed and need product owner approval. `services/visual-catalog` checks its code against this file in `CatalogApiContractTests`; the DEC-37 inventory script below covers only the Sprint 1 files.
+- `openapi/inventory-kardex.yaml` — 3 Inventory and Stock Ledger operations (Sprint 3, AM-49 and AM-50). `POST /api/v1/inventory/receipts` and `GET /api/v1/inventory/kardex` are in the API specification; `GET /api/v1/inventory/balances` is proposed and needs product owner approval. `services/inventory-kardex` checks its code against this file in `InventoryApiContractTests`.
 - `.spectral.yaml` — Spectral ruleset, extending the OpenAPI rules.
 - `../automation/validate_openapi_contracts.py` — route/schema inventory and example validation.
 - `../automation/test_validate_openapi_contracts.py` — focused tests for the inventory checks.
@@ -40,6 +41,7 @@ python -m pip install -r automation/requirements-openapi.txt
 npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/identity-tenant.yaml
 npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/store-config.yaml
 npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/visual-catalog.yaml
+npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/inventory-kardex.yaml
 python automation/validate_openapi_contracts.py
 python -m unittest automation.test_validate_openapi_contracts
 ```

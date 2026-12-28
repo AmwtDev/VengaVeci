@@ -35,5 +35,6 @@
         <module>services/store-config</module>
         <module>services/service-registry</module>
         <module>services/visual-catalog</module>
+        <module>services/inventory-kardex</module>
     </modules>
 </project>

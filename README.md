@@ -22,8 +22,8 @@ Multi-tenant SaaS for neighborhood stores in Quito, Ecuador.
 
 ## Configuration
 
-The Java services (Identity and Tenants, Stores and Configuration, and Visual
-Catalog) read database settings from `DB_URL`, `DB_USERNAME`, and
+The Java services (Identity and Tenants, Stores and Configuration, Visual
+Catalog, and Inventory and Stock Ledger) read database settings from `DB_URL`, `DB_USERNAME`, and
 `DB_PASSWORD` environment variables. `EUREKA_SERVER_URL` can override the
 service-registry endpoint. Config Server is not part of the QA runtime yet;
 services do not make startup requests to `localhost:8888`. Keep credentials

@@ -5,6 +5,7 @@ COPY services/identity-tenant/pom.xml ./services/identity-tenant/pom.xml
 COPY services/store-config/pom.xml ./services/store-config/pom.xml
 COPY services/service-registry/pom.xml ./services/service-registry/pom.xml
 COPY services/visual-catalog/pom.xml ./services/visual-catalog/pom.xml
+COPY services/inventory-kardex/pom.xml ./services/inventory-kardex/pom.xml
 COPY services/store-config/src ./services/store-config/src
 RUN mvn -B -ntp -pl services/store-config -am -DskipTests package
 
