@@ -1,0 +1,29 @@
+server:
+  port: 8085
+
+spring:
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
+
+sales:
+  dynamodb:
+    endpoint: ${DYNAMODB_ENDPOINT:http://127.0.0.1:8000}
+    create-table: ${SALES_CREATE_TABLE:true}
+  catalog:
+    base-url: ${CATALOG_SERVICE_URL:http://127.0.0.1:8083}
+
+eureka:
+  client:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never

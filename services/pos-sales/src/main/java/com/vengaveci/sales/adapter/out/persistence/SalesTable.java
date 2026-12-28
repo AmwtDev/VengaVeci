@@ -1,0 +1,81 @@
+package com.vengaveci.sales.adapter.out.persistence;
+
+import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.health.contributor.Health;
+import org.springframework.boot.health.contributor.HealthIndicator;
+import org.springframework.boot.context.event.ApplicationReadyEvent;
+import org.springframework.context.event.EventListener;
+import org.springframework.stereotype.Component;
+
+import software.amazon.awssdk.core.exception.SdkException;
+import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
+import software.amazon.awssdk.services.dynamodb.model.AttributeDefinition;
+import software.amazon.awssdk.services.dynamodb.model.BillingMode;
+import software.amazon.awssdk.services.dynamodb.model.KeySchemaElement;
+import software.amazon.awssdk.services.dynamodb.model.KeyType;
+import software.amazon.awssdk.services.dynamodb.model.ResourceNotFoundException;
+import software.amazon.awssdk.services.dynamodb.model.ScalarAttributeType;
+import software.amazon.awssdk.services.dynamodb.model.TableStatus;
+
+/**
+ * The single sales table (01 Data Model by Service, section 3.5): PK = TENANT#{tenantId} and SK = SALE#{saleId},
+ * IDEMPOTENCY#{key}, or OUTBOX#{eventId}. Terraform owns the table in QA and Production (AM-56); locally the
+ * service can create it when sales.dynamodb.create-table is true. Readiness is down while the table is missing.
+ */
+@Component("dynamodb")
+class SalesTable implements HealthIndicator {
+
+	static final String PARTITION_KEY = "PK";
+	static final String SORT_KEY = "SK";
+
+	private final DynamoDbClient dynamoDb;
+	private final String tableName;
+	private final boolean createTable;
+
+	SalesTable(
+			DynamoDbClient dynamoDb,
+			@Value("${sales.dynamodb.table}") String tableName,
+			@Value("${sales.dynamodb.create-table:false}") boolean createTable) {
+		this.dynamoDb = dynamoDb;
+		this.tableName = tableName;
+		this.createTable = createTable;
+	}
+
+	String name() {
+		return tableName;
+	}
+
+	@EventListener(ApplicationReadyEvent.class)
+	void createWhenAllowed() {
+		if (!createTable) {
+			return;
+		}
+		try {
+			dynamoDb.describeTable(request -> request.tableName(tableName));
+		} catch (ResourceNotFoundException missing) {
+			dynamoDb.createTable(request -> request
+					.tableName(tableName)
+					.billingMode(BillingMode.PAY_PER_REQUEST)
+					.attributeDefinitions(
+							AttributeDefinition.builder().attributeName(PARTITION_KEY)
+									.attributeType(ScalarAttributeType.S).build(),
+							AttributeDefinition.builder().attributeName(SORT_KEY)
+									.attributeType(ScalarAttributeType.S).build())
+					.keySchema(
+							KeySchemaElement.builder().attributeName(PARTITION_KEY).keyType(KeyType.HASH).build(),
+							KeySchemaElement.builder().attributeName(SORT_KEY).keyType(KeyType.RANGE).build()));
+			dynamoDb.waiter().waitUntilTableExists(request -> request.tableName(tableName));
+		}
+	}
+
+	@Override
+	public Health health() {
+		try {
+			TableStatus status = dynamoDb.describeTable(request -> request.tableName(tableName))
+					.table().tableStatus();
+			return status == TableStatus.ACTIVE ? Health.up().build() : Health.down().build();
+		} catch (SdkException exception) {
+			return Health.down().build();
+		}
+	}
+}

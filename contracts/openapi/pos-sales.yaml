@@ -1,0 +1,495 @@
+openapi: 3.0.3
+info:
+  title: VengaVeci POS Sales API
+  version: 0.1.0
+  description: Sprint 3 POS Sales operations (AM-52, AM-53). POST /api/v1/sales is listed in 02 Synchronous API
+    Specification, section 3.4, with the price authority rule of section 4; the two read routes are proposed by
+    AM-53 and need product owner approval. Errors use the shared DEC-37 format. The tenant always comes from the
+    verified tenant_id claim; a tenantId in a request body is ignored.
+servers:
+- url: /
+tags:
+- name: POS Sales
+paths:
+  /api/v1/sales:
+    post:
+      tags:
+      - POS Sales
+      operationId: recordSale
+      summary: Record a POS sale
+      description: 'Records a sale in the caller''s tenant. Each product must be PUBLISHED in Visual Catalog, read
+        with the caller''s token, and clientUnitPriceCents must equal its current catalog price; the server computes
+        every line total (half up to the cent) and the total. Idempotency-Key is required: the same key with the
+        same body returns the first sale with Idempotent-Replayed true; with a different body it returns 409. The
+        sale, its idempotency record, and SaleRecorded.v1 in the outbox are written in one transaction. OWNER and
+        CASHIER.'
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RecordSaleRequest'
+            examples:
+              sale:
+                value:
+                  storeId: 2b8e4f61-0c3d-4a97-b512-8d6f0e1a2c3b
+                  paymentMethod: CASH
+                  clientOccurredAt: '2026-12-28T11:59:58Z'
+                  items:
+                  - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                    quantity: 2
+                    clientUnitPriceCents: 125
+      responses:
+        '201':
+          description: Sale recorded, or the first sale returned again for a repeated key.
+          headers:
+            Idempotent-Replayed:
+              description: true when the key was already used with the same body.
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sale'
+              examples:
+                recorded:
+                  value:
+                    saleId: 0194f6a2-3c1e-7b4d-9a2f-6e8d1c0b5a47
+                    tenantId: 6f1c2a90-3b7e-4d1a-9c55-0e2f8a7b1c34
+                    storeId: 2b8e4f61-0c3d-4a97-b512-8d6f0e1a2c3b
+                    status: RECORDED
+                    paymentMethod: CASH
+                    totalCents: 250
+                    items:
+                    - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                      productName: Arroz
+                      quantity: 2
+                      unitPriceCents: 125
+                      lineTotalCents: 250
+                    correlationId: corr-91da52f1
+                    clientOccurredAt: '2026-12-28T11:59:58Z'
+                    occurredAt: '2026-12-28T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          description: PRICE_MISMATCH (refresh the catalog and retry) or IDEMPOTENCY_KEY_REUSED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+              examples:
+                priceMismatch:
+                  value:
+                    code: PRICE_MISMATCH
+                    message: A client price differs from the current catalog price. Refresh the catalog and retry.
+                    details:
+                    - items[0].clientUnitPriceCents
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-28T12:00:00Z'
+                idempotencyKeyReused:
+                  value:
+                    code: IDEMPOTENCY_KEY_REUSED
+                    message: The Idempotency-Key was already used for a different request.
+                    details:
+                    - Idempotency-Key
+                    correlationId: corr-91da52f1
+                    timestamp: '2026-12-28T12:00:00Z'
+        '422':
+          $ref: '#/components/responses/ProductNotForSale'
+        '503':
+          $ref: '#/components/responses/CatalogUnavailable'
+    get:
+      tags:
+      - POS Sales
+      operationId: listSales
+      summary: List the tenant's sales
+      description: Lists the sales of the caller's tenant, newest first, with cursor pagination. Proposed by AM-53;
+        not yet in 02 Synchronous API Specification. OWNER and CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Sales of the caller's tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaleList'
+              examples:
+                sales:
+                  value:
+                    items:
+                    - saleId: 0194f6a2-3c1e-7b4d-9a2f-6e8d1c0b5a47
+                      tenantId: 6f1c2a90-3b7e-4d1a-9c55-0e2f8a7b1c34
+                      storeId: 2b8e4f61-0c3d-4a97-b512-8d6f0e1a2c3b
+                      status: RECORDED
+                      paymentMethod: CASH
+                      totalCents: 250
+                      items:
+                      - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                        productName: Arroz
+                        quantity: 2
+                        unitPriceCents: 125
+                        lineTotalCents: 250
+                      correlationId: corr-91da52f1
+                      clientOccurredAt: '2026-12-28T11:59:58Z'
+                      occurredAt: '2026-12-28T12:00:00Z'
+                    nextCursor: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/sales/{saleId}:
+    get:
+      tags:
+      - POS Sales
+      operationId: getSale
+      summary: Get a sale
+      description: Reads a sale of the caller's tenant; a sale of another tenant is not found. Proposed by AM-53.
+        OWNER and CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/SaleId'
+      responses:
+        '200':
+          description: Sale details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Sale'
+              examples:
+                found:
+                  value:
+                    saleId: 0194f6a2-3c1e-7b4d-9a2f-6e8d1c0b5a47
+                    tenantId: 6f1c2a90-3b7e-4d1a-9c55-0e2f8a7b1c34
+                    storeId: 2b8e4f61-0c3d-4a97-b512-8d6f0e1a2c3b
+                    status: RECORDED
+                    paymentMethod: CASH
+                    totalCents: 250
+                    items:
+                    - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                      productName: Arroz
+                      quantity: 2
+                      unitPriceCents: 125
+                      lineTotalCents: 250
+                    correlationId: corr-91da52f1
+                    clientOccurredAt: '2026-12-28T11:59:58Z'
+                    occurredAt: '2026-12-28T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Correlation identifier. The API gateway generates one when this header is absent.
+      schema:
+        type: string
+      example: corr-91da52f1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Makes a retried sale store once. Scoped to the tenant.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,100}$
+      example: pos-1:000123
+    SaleId:
+      name: saleId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: 0194f6a2-3c1e-7b4d-9a2f-6e8d1c0b5a47
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/Identifier'
+  responses:
+    ValidationError:
+      description: The request does not match its schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationError:
+              value:
+                code: VALIDATION_ERROR
+                message: The request does not match its schema.
+                details:
+                - Idempotency-Key
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    Unauthorized:
+      description: The token is missing, invalid, expired, or has the wrong audience.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value:
+                code: UNAUTHORIZED
+                message: Authentication is required.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    Forbidden:
+      description: The caller's role or tenant does not allow the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            forbidden:
+              value:
+                code: FORBIDDEN
+                message: The caller's role or tenant does not allow the operation.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    NotFound:
+      description: The resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notFound:
+              value:
+                code: NOT_FOUND
+                message: The resource was not found.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    ProductNotForSale:
+      description: A product does not exist in the tenant's catalog or is not published.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            productNotForSale:
+              value:
+                code: PRODUCT_NOT_FOR_SALE
+                message: A product does not exist in the tenant's catalog or is not published.
+                details:
+                - items[0].productId
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    CatalogUnavailable:
+      description: The catalog did not answer; nothing was recorded.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            catalogUnavailable:
+              value:
+                code: CATALOG_UNAVAILABLE
+                message: The catalog could not confirm the prices. The sale was not recorded; retry with the same
+                  Idempotency-Key.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+  schemas:
+    Identifier:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+    Cents:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Amount in integer cents (USD).
+    Quantity:
+      type: number
+      multipleOf: 0.001
+      minimum: 0
+      exclusiveMinimum: true
+      maximum: 10000
+      description: Exact decimal with up to three places (units, kilograms, liters).
+    PaymentMethod:
+      type: string
+      enum:
+      - CASH
+    SaleStatus:
+      type: string
+      enum:
+      - RECORDED
+    RecordSaleRequest:
+      type: object
+      required:
+      - paymentMethod
+      - items
+      properties:
+        storeId:
+          type: string
+          format: uuid
+          description: Stored as given; not checked yet.
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        clientOccurredAt:
+          type: string
+          format: date-time
+          description: When the POS registered the sale; informational.
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items:
+            $ref: '#/components/schemas/SaleItemRequest'
+    SaleItemRequest:
+      type: object
+      required:
+      - productId
+      - quantity
+      - clientUnitPriceCents
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+        clientUnitPriceCents:
+          type: integer
+          format: int64
+          minimum: 0
+          maximum: 100000000
+          description: 'The price the POS showed. Informational: checked against the catalog.'
+    Sale:
+      type: object
+      required:
+      - saleId
+      - tenantId
+      - storeId
+      - status
+      - paymentMethod
+      - totalCents
+      - items
+      - correlationId
+      - clientOccurredAt
+      - occurredAt
+      properties:
+        saleId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        storeId:
+          type: string
+          format: uuid
+          nullable: true
+        status:
+          $ref: '#/components/schemas/SaleStatus'
+        paymentMethod:
+          $ref: '#/components/schemas/PaymentMethod'
+        totalCents:
+          $ref: '#/components/schemas/Cents'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SaleLine'
+        correlationId:
+          type: string
+        clientOccurredAt:
+          type: string
+          format: date-time
+          nullable: true
+        occurredAt:
+          $ref: '#/components/schemas/Timestamp'
+    SaleLine:
+      type: object
+      required:
+      - productId
+      - productName
+      - quantity
+      - unitPriceCents
+      - lineTotalCents
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        productName:
+          type: string
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+        unitPriceCents:
+          $ref: '#/components/schemas/Cents'
+        lineTotalCents:
+          $ref: '#/components/schemas/Cents'
+    SaleList:
+      type: object
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Sale'
+        nextCursor:
+          type: string
+          nullable: true
+          description: Pass as cursor for the next, older page; null on the last page.
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - details
+      - correlationId
+      - timestamp
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        correlationId:
+          type: string
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'

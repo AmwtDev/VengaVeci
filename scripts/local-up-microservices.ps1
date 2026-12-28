@@ -116,7 +116,7 @@ if ([string]::IsNullOrWhiteSpace($clientSecret.value)) {
 $previousSecret = [Environment]::GetEnvironmentVariable('IDENTITY_CLIENT_SECRET', 'Process')
 try {
     $env:IDENTITY_CLIENT_SECRET = $clientSecret.value
-    & docker compose -f $composeFile --env-file $envFile --profile microservices up -d --build identity-tenant store-config visual-catalog inventory-kardex
+    & docker compose -f $composeFile --env-file $envFile --profile microservices up -d --build identity-tenant store-config visual-catalog inventory-kardex pos-sales
     if ($LASTEXITCODE -ne 0) {
         throw 'Docker Compose failed to build or start the local microservices.'
     }
@@ -132,11 +132,13 @@ $identityPort = if ([string]::IsNullOrWhiteSpace($values['IDENTITY_SERVICE_PORT'
 $storesPort = if ([string]::IsNullOrWhiteSpace($values['STORE_SERVICE_PORT'])) { '8082' } else { $values['STORE_SERVICE_PORT'] }
 $catalogPort = if ([string]::IsNullOrWhiteSpace($values['CATALOG_SERVICE_PORT'])) { '8083' } else { $values['CATALOG_SERVICE_PORT'] }
 $inventoryPort = if ([string]::IsNullOrWhiteSpace($values['INVENTORY_SERVICE_PORT'])) { '8084' } else { $values['INVENTORY_SERVICE_PORT'] }
+$salesPort = if ([string]::IsNullOrWhiteSpace($values['SALES_SERVICE_PORT'])) { '8085' } else { $values['SALES_SERVICE_PORT'] }
 foreach ($service in @(
     @{ Name = 'identity-tenant'; Port = $identityPort },
     @{ Name = 'store-config'; Port = $storesPort },
     @{ Name = 'visual-catalog'; Port = $catalogPort },
-    @{ Name = 'inventory-kardex'; Port = $inventoryPort }
+    @{ Name = 'inventory-kardex'; Port = $inventoryPort },
+    @{ Name = 'pos-sales'; Port = $salesPort }
 )) {
     $healthDeadline = (Get-Date).AddMinutes(2)
     $serviceReady = $false
