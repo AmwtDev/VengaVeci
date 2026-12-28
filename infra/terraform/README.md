@@ -7,7 +7,7 @@ The QA environment is provisioned by Terraform and deployed by GitHub Actions af
 - A two-AZ VPC with public and private subnets and one NAT Gateway.
 - Amazon EKS with a two-node managed EC2 node group using the AWS Academy `LabRole`.
 - Private PostgreSQL RDS instances for Keycloak, Identity Tenant, and Store Config. RDS master credentials are managed by AWS Secrets Manager.
-- ECR repositories for the web BFF, Identity Tenant, Store Config, and Eureka service registry images.
+- ECR repositories for the web BFF, Identity Tenant, Store Config, Eureka service registry, Inventory and POS Sales images.
 - A private, encrypted, versioned S3 bucket reserved for QA assets. S3 bucket names must be lowercase, so the configured name is normalized to `qa-vengaveci-assets-<account-id>`; it cannot be the mixed-case `QA-VengaVeci`.
 - An internal Application Load Balancer in front of EKS NodePort services.
 - An API Gateway HTTP API with a VPC Link to the internal ALB and a Regional custom domain using the issued ACM wildcard certificate.
@@ -15,6 +15,28 @@ The QA environment is provisioned by Terraform and deployed by GitHub Actions af
 - A private, versioned S3 bucket for Terraform state: `vengaveci-qa-tfstate-<last 4 digits of the account>` (DEC-46). The workflow derives the name from the active AWS session and creates the bucket if it is missing.
 
 The public hostname is `qa.vengaveci-qa.dns.army`. After the first successful apply, create a Dynv6 CNAME with name `qa` and data equal to the API Gateway regional domain target from the Terraform output. The ACM validation CNAME is a separate record and must remain in DNS.
+
+## Inventory and POS Sales data (Sprint 3, AM-56)
+
+These resources are behind the variable `enable_inventory_sales_data`, which is `false` by default, so a deployment does not create them until someone turns it on. MSK and Aurora are the most expensive resources in the account: check the AWS Academy credit balance first. Creating the MSK cluster takes about 20 to 30 minutes.
+
+- An Aurora PostgreSQL cluster for Inventory and Stock Ledger with one writer (`inventory_db_instance_class`, default `db.t3.medium`), in the private application subnet group and security group. The master credentials are managed by Secrets Manager.
+- The DynamoDB table `vengaveci-qa-pos-sales` (on demand) for POS Sales: one table with `PK`, `SK` and the sparse index `outbox-pending` (`GSI1PK`, `GSI1SK`), the same layout the service creates locally. Data Model section 3.5 keeps sales, idempotency records and outbox items in this single table, in place of the two tables (`sales`, `sales-idempotency`) listed in the Sprint 3 plan.
+- An Amazon MSK cluster with two `kafka.t3.small` brokers (`msk_broker_instance_type`), Kafka `3.6.0`, in the private subnets. Only the EKS cluster security group can reach it, on 9092 (plaintext) and 9094 (TLS). Automatic topic creation is off.
+- ECR repositories for `inventory-kardex` and `pos-sales` (always created; they cost nothing while empty).
+
+Outputs: `inventory_database_endpoint`, `inventory_database_master_secret_arn`, `pos_sales_table_name` and `msk_bootstrap_brokers` (all `null` while the variable is off).
+
+The brokers are private, so Terraform does not create topics. `infra/kubernetes/qa/kafka-topics-job.yaml` creates `sale.recorded.v1`, `sale.recorded.v1.dlq` and `stock.adjusted.v1` from inside EKS, reading `KAFKA_BOOTSTRAP_SERVERS` from the ConfigMap `qa-messaging-config`:
+
+```bash
+kubectl -n vengaveci-qa create configmap qa-messaging-config \
+  --from-literal=KAFKA_BOOTSTRAP_SERVERS="$(terraform -chdir=infra/terraform/environments/qa output -raw msk_bootstrap_brokers)" \
+  --dry-run=client -o yaml | kubectl apply -f -
+kubectl apply -f infra/kubernetes/qa/kafka-topics-job.yaml
+```
+
+The Deploy QA workflow does not build, configure or roll out Inventory and POS Sales yet: database roles for Inventory, the workloads and this job are still to be wired. The Production root only has the network so far; these resources go there with the same settings after QA is verified.
 
 ## GitHub configuration
 

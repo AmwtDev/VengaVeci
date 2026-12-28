@@ -108,3 +108,27 @@ variable "web_node_port" {
     error_message = "web_node_port must be in the Kubernetes NodePort range."
   }
 }
+
+variable "enable_inventory_sales_data" {
+  description = "Create the Sprint 3 data and messaging resources: the Aurora PostgreSQL cluster for Inventory, the POS Sales DynamoDB table and the Amazon MSK cluster (AM-56). Off by default because MSK and Aurora are the most expensive resources in the account; turn it on only after checking the AWS Academy credit balance."
+  type        = bool
+  default     = false
+}
+
+variable "inventory_db_instance_class" {
+  description = "Instance class of the single Aurora PostgreSQL writer for Inventory."
+  type        = string
+  default     = "db.t3.medium"
+}
+
+variable "msk_broker_instance_type" {
+  description = "Instance type of each MSK broker; the smallest allowed in the account."
+  type        = string
+  default     = "kafka.t3.small"
+}
+
+variable "msk_kafka_version" {
+  description = "Apache Kafka version of the MSK cluster."
+  type        = string
+  default     = "3.6.0"
+}

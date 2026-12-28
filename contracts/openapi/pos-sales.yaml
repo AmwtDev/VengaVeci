@@ -3,9 +3,9 @@ info:
   title: VengaVeci POS Sales API
   version: 0.1.0
   description: Sprint 3 POS Sales operations (AM-52, AM-53, AM-51). POST /api/v1/sales is listed in 02 Synchronous
-    API Specification, section 3.4, with the price authority rule of section 4; the read routes (AM-53) and the
-    availability check (AM-51) are proposed and need product owner approval. Errors use the shared DEC-37 format.
-    The tenant always comes from the verified tenant_id claim; a tenantId in a request body is ignored.
+    API Specification, section 3.4, with the price authority rule of section 4; the read routes (AM-53) are proposed
+    and need product owner approval; the availability check (AM-51) was approved on 2026-12-28. Errors use the shared
+    DEC-37 format. The tenant always comes from the verified tenant_id claim; a tenantId in a request body is ignored.
 servers:
 - url: /
 tags:
@@ -161,8 +161,8 @@ paths:
       summary: Check stock availability
       description: Asks Inventory, over gRPC with the caller's token, whether the tenant has each quantity on hand.
         It only informs the POS and never blocks a sale. When Inventory does not answer within the timeout, or the
-        circuit breaker is open, it answers 200 with source FALLBACK and status UNKNOWN. Proposed by AM-51. OWNER
-        and CASHIER.
+        circuit breaker is open, it answers 200 with source FALLBACK and status UNKNOWN. Added by AM-51 and approved
+        by the product owner on 2026-12-28. OWNER and CASHIER.
       security:
       - bearerAuth: []
       parameters:

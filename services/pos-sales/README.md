@@ -16,7 +16,8 @@ checked, never trusted. The contract is `contracts/openapi/pos-sales.yaml`.
 
 `POST /api/v1/sales` is in *02 Synchronous API Specification*, section 3.4,
 with the price authority rule of section 4. The two read routes are proposed by
-AM-53 and the availability route by AM-51; they need product owner approval.
+AM-53 and need product owner approval. The availability route (AM-51) was
+approved by the product owner on 2026-12-28.
 
 ## Stock availability (gRPC)
 
