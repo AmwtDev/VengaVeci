@@ -113,6 +113,39 @@ services:
       retries: 6
     restart: unless-stopped
 
+  visual-catalog:
+    profiles: ["microservices"]
+    image: vengaveci/visual-catalog:local
+    build:
+      context: .
+      dockerfile: services/visual-catalog/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      CATALOG_DB_USER: ${CATALOG_DB_USER:?Set CATALOG_DB_USER in .env.local}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env.local}
+      DB_URL: jdbc:postgresql://catalog-microservice-db:5432/catalog
+      DB_USERNAME: ${CATALOG_DB_USER:?Set CATALOG_DB_USER in .env.local}
+      DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:${CATALOG_SERVICE_PORT:-8083}:8083"
+    depends_on:
+      catalog-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
   identity-microservice-db:
     profiles: ["microservices"]
     image: postgres:16.6-alpine
@@ -137,6 +170,21 @@ services:
       POSTGRES_PASSWORD: ${STORE_DB_PASSWORD:?Set STORE_DB_PASSWORD in .env.local}
     volumes:
       - store-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  catalog-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: catalog
+      POSTGRES_USER: ${CATALOG_DB_USER:?Set CATALOG_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env.local}
+    volumes:
+      - catalog-microservice-db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
       interval: 5s
@@ -180,4 +228,5 @@ volumes:
   store-db-data:
   identity-microservice-db-data:
   store-microservice-db-data:
+  catalog-microservice-db-data:
   n8n-data:

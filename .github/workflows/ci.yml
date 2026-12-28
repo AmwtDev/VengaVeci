@@ -84,9 +84,11 @@ jobs:
           IDENTITY_DB_PASSWORD: ci-only-placeholder
           STORE_DB_USER: ci_store
           STORE_DB_PASSWORD: ci-only-placeholder
+          CATALOG_DB_USER: ci_catalog
+          CATALOG_DB_PASSWORD: ci-only-placeholder
           IDENTITY_CLIENT_SECRET: ci-only-placeholder
         run: |
           docker compose -f compose.local.yml --profile microservices config --quiet
-          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config
+          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog
           docker build -f services/service-registry/Dockerfile -t vengaveci/service-registry:ci .
           docker build -f apps/web/Dockerfile -t vengaveci/web-bff:ci .
