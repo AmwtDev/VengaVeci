@@ -24,6 +24,7 @@ const services = {
   '/api/catalog/': process.env.CATALOG_SERVICE_URL || 'http://127.0.0.1:8083',
   '/api/inventory/': process.env.INVENTORY_SERVICE_URL || 'http://127.0.0.1:8084',
   '/api/sales/': process.env.SALES_SERVICE_URL || 'http://127.0.0.1:8085',
+  '/api/waste/': process.env.WASTE_SERVICE_URL || 'http://127.0.0.1:8086',
 };
 
 function randomToken(bytes = 32) {
@@ -414,5 +415,6 @@ server.listen(port, host, () => {
   console.log(`Catalog API:  ${services['/api/catalog/']}`);
   console.log(`Inventory API: ${services['/api/inventory/']}`);
   console.log(`Sales API:    ${services['/api/sales/']}`);
+  console.log(`Waste API:    ${services['/api/waste/']}`);
   console.log(`Cookie HttpOnly/SameSite=Strict${secureCookie ? '/Secure' : ' (Secure se activa en producción HTTPS)'}`);
 });

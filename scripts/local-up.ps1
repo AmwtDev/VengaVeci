@@ -38,6 +38,8 @@ foreach ($name in @(
     'CATALOG_DB_PASSWORD',
     'INVENTORY_DB_USER',
     'INVENTORY_DB_PASSWORD',
+    'WASTE_DB_USER',
+    'WASTE_DB_PASSWORD',
     'KEYCLOAK_ISSUER_URI'
 )) {
     if ([string]::IsNullOrWhiteSpace($values[$name]) -or $values[$name] -eq 'CHANGE_ME') {
@@ -147,3 +149,4 @@ Write-Output 'store-config:    http://127.0.0.1:8082'
 Write-Output 'visual-catalog:  http://127.0.0.1:8083'
 Write-Output 'inventory-kardex: http://127.0.0.1:8084'
 Write-Output 'pos-sales:       http://127.0.0.1:8085'
+Write-Output 'expenses-waste:  http://127.0.0.1:8086'

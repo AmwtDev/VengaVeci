@@ -7,6 +7,7 @@ COPY services/service-registry/pom.xml ./services/service-registry/pom.xml
 COPY services/visual-catalog/pom.xml ./services/visual-catalog/pom.xml
 COPY services/inventory-kardex/pom.xml ./services/inventory-kardex/pom.xml
 COPY services/pos-sales/pom.xml ./services/pos-sales/pom.xml
+COPY services/expenses-waste/pom.xml ./services/expenses-waste/pom.xml
 COPY services/identity-tenant/src ./services/identity-tenant/src
 RUN mvn -B -ntp -pl services/identity-tenant -am -DskipTests package
 
