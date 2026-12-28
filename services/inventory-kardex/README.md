@@ -49,8 +49,14 @@ below zero, so no sale is lost), and records the event ID in `processed_event`,
 all in one transaction. The offset is committed after that transaction, and a
 redelivered event changes nothing. A failing event is retried with exponential
 backoff for up to 10 seconds and then sent to `sale.recorded.v1.dlq`; a
-malformed event goes there at once. `INVENTORY_EVENTS_ENABLED=false` turns the
-consumer off.
+malformed event goes there at once.
+
+It also consumes `WasteRecorded.v1` from the topic `waste.recorded.v1` (same
+consumer group, AM-67), published by Expenses and Waste. Each item becomes one
+`WASTE` movement with a negative quantity and the reference `WASTE_RECORD`,
+dated when the waste happened (`payload.occurredAt`), with the same
+deduplication, retries, and dead-letter topic `waste.recorded.v1.dlq`.
+`INVENTORY_EVENTS_ENABLED=false` turns both consumers off.
 
 ## Stock availability (gRPC)
 

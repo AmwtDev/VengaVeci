@@ -437,6 +437,45 @@ class InventoryIntegrationTests {
 
 	@Test
 	@Order(8)
+	void wasteRecordedEventsLowerTheStockOnceAndBadEventsGoToTheDeadLetterTopic() throws Exception {
+		BigDecimal before = onHand(TENANT_A, RICE);
+		String wasteId = UUID.randomUUID().toString();
+		String eventId = UUID.randomUUID().toString();
+		String event = OBJECT_MAPPER.writeValueAsString(Map.of(
+				"eventId", eventId,
+				"eventType", "WasteRecorded.v1",
+				"schemaVersion", 1,
+				"occurredAt", "2026-12-28T21:00:00Z",
+				"tenantId", TENANT_A.toString(),
+				"aggregateType", "WasteRecord",
+				"aggregateId", wasteId,
+				"correlationId", "corr-waste",
+				"producer", "expenses-waste",
+				"payload", Map.of("wasteId", wasteId, "occurredAt", "2026-12-28T15:00:00Z", "items", List.of(
+						Map.of("lineNumber", 1, "productId", RICE.toString(), "quantity", "1.500",
+								"reason", "SPOILED")))));
+		try (KafkaProducer<String, String> producer = producer()) {
+			producer.send(new ProducerRecord<>("waste.recorded.v1", TENANT_A.toString(), event)).get();
+			producer.send(new ProducerRecord<>("waste.recorded.v1", TENANT_A.toString(), event)).get();
+			producer.send(new ProducerRecord<>("waste.recorded.v1", TENANT_A.toString(), "{}")).get();
+		}
+
+		assertEquals("{}", readTopic("waste.recorded.v1.dlq", 1).get(0).value());
+		awaitProcessed(eventId);
+		assertEquals(before.subtract(new BigDecimal("1.500")), onHand(TENANT_A, RICE));
+		assertEquals(1, jdbcTemplate.queryForObject(
+				"SELECT count(*) FROM inventory_movement WHERE movement_type = 'WASTE' AND reference_id = ?",
+				Integer.class, wasteId));
+
+		Map<String, Object> latest = items(request(HttpMethod.GET, KARDEX + "?productId=" + RICE, ownerAToken,
+				null, Map.of())).get(0);
+		assertEquals("WASTE", latest.get("type"));
+		assertEquals("WASTE_RECORD", latest.get("referenceType"));
+		assertEquals(wasteId, latest.get("referenceId"));
+	}
+
+	@Test
+	@Order(9)
 	@ExtendWith(OutputCaptureExtension.class)
 	void serviceDoesNotLogBearerTokensOrClientSecret(CapturedOutput output) {
 		request(HttpMethod.GET, BALANCES, ownerAToken, null, Map.of());
@@ -445,7 +484,7 @@ class InventoryIntegrationTests {
 	}
 
 	@Test
-	@Order(9)
+	@Order(10)
 	void readinessRequiresDatabaseAndLivenessRemainsHealthy() {
 		assertEquals(HttpStatus.OK,
 				request(HttpMethod.GET, "/actuator/health/readiness", null, null, Map.of()).status());
@@ -767,7 +806,7 @@ class InventoryIntegrationTests {
 			}
 			Thread.sleep(200);
 		}
-		throw new AssertionError("The sale event was not applied.");
+		throw new AssertionError("The event was not applied.");
 	}
 
 	private static KafkaProducer<String, String> producer() {
