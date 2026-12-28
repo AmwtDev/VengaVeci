@@ -1,0 +1,71 @@
+# Inventory and Stock Ledger Service
+
+The service owns stock (AM-48, Sprint 3): stock receipts from suppliers, the
+lots they create, the stock ledger (kardex), and the on-hand balance of each
+product. Prices belong to Visual Catalog; this service keeps quantities and
+unit costs. The contract is `contracts/openapi/inventory-kardex.yaml`.
+
+## API
+
+| Method | Path | Roles | Purpose |
+| --- | --- | --- | --- |
+| `POST` | `/api/v1/inventory/receipts` | OWNER | Record a stock receipt (AM-49) |
+| `GET` | `/api/v1/inventory/kardex?productId=&limit=&cursor=` | OWNER | Balance and movements of one product, newest first (AM-50) |
+| `GET` | `/api/v1/inventory/balances?productId=` | OWNER, CASHIER | On-hand balances, for some products or all |
+
+The receipt and kardex routes are in *02 Synchronous API Specification*,
+section 3.4. The balances route is proposed by AM-49 so the POS can show stock,
+and needs product owner approval. The specification also allows an
+"authorized CASHIER" on the kardex; that waits for the owner setting that
+grants it, so CASHIER is denied there for now.
+
+## Rules
+
+- Quantities are exact decimals with three places (units, kilograms, liters),
+  above zero and at most 1,000,000 per line. Unit costs are integer cents.
+- Each receipt line becomes a lot with its own cost and optional expiry date,
+  and one `RECEIPT` movement. A receipt has 1 to 100 lines.
+- Movements are immutable. The service database user can insert and read
+  receipts, lots, and movements, but not change or delete them; only the
+  balance projection and the outbox can be updated.
+- The balance is updated in the same transaction as the movement. Lines are
+  applied in product order so two receipts never wait on each other's locks.
+- `Idempotency-Key` (optional, scoped to the tenant): the same key with the
+  same body returns the first receipt with `Idempotent-Replayed: true`; with a
+  different body it returns 409 `IDEMPOTENCY_KEY_REUSED`.
+- `receivedAt` defaults to now and can be at most 5 minutes in the future.
+- The kardex pages with an opaque `cursor`; `nextCursor` is null on the last page.
+
+## Events
+
+Each receipt writes one `StockReceived.v1` envelope (Event Catalog format) to
+`inventory_outbox` in the same transaction (ADR-005). The relay that publishes
+the outbox to the event backbone is a later Sprint 3 story; until then the rows
+stay with `published_at` empty. `SaleRecorded.v1` handling comes with POS Sales.
+
+## Tenant isolation
+
+`CallerTenantResolver` reads the tenant only from the verified `tenant_id`
+claim; a `tenantId` in a body is ignored. Every query filters by tenant, so a
+product of another tenant shows no stock. A token without `tenant_id` receives
+403 on every route, and a malformed one 401. Role rules live in
+`InventoryAccessPolicy`, which denies anything it does not list.
+
+## Configuration
+
+Supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KEYCLOAK_ISSUER_URI`,
+`KEYCLOAK_JWK_SET_URI`, and `EUREKA_SERVER_URL`. Locally, `compose.local.yml`
+starts `inventory-microservice-db` with `INVENTORY_DB_USER` and
+`INVENTORY_DB_PASSWORD` from `.env.local`. The default port is 8084. The QA
+deployment of this service is not configured yet (AM-56).
+
+## Verification
+
+Run `mvn -q verify` from the repository root with `-pl services/inventory-kardex -am`.
+Integration tests need Docker: PostgreSQL 16 and Keycloak 24.0.5 with the
+read-only realm export at `../../infra/keycloak/realm-export.json`.
+
+Flyway owns the schema: `V1` the ledger tables and outbox, `V2` the
+service-user grants. Keep applied migrations immutable. Security and
+error-response classes are copied from the other services; extracting them to
+a shared module is tracked as technical debt (OPEN-19).
