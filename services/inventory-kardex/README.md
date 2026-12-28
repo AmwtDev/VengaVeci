@@ -52,6 +52,20 @@ backoff for up to 10 seconds and then sent to `sale.recorded.v1.dlq`; a
 malformed event goes there at once. `INVENTORY_EVENTS_ENABLED=false` turns the
 consumer off.
 
+## Stock availability (gRPC)
+
+The service also runs a gRPC server on `INVENTORY_GRPC_PORT` (default 9084)
+with `StockAvailability.CheckAvailability`, defined in
+`contracts/proto/vengaveci/inventory/v1/stock_availability.proto` (AM-51).
+POS Sales calls it to show stock before a sale. The caller sends its Keycloak
+token as `authorization: Bearer <token>` metadata; it is verified with the same
+decoder as the REST API and the READ_BALANCES rule applies (OWNER, CASHIER).
+A missing or invalid token gives `UNAUTHENTICATED`, another role or a token
+without tenant `PERMISSION_DENIED`, and bad items (1 to 100, UUID products,
+positive quantities with up to 3 decimals) `INVALID_ARGUMENT`. A product with
+no movements counts as 0. The server is plaintext, for use inside the cluster
+network only.
+
 ## Tenant isolation
 
 `CallerTenantResolver` reads the tenant only from the verified `tenant_id`
@@ -63,7 +77,8 @@ product of another tenant shows no stock. A token without `tenant_id` receives
 ## Configuration
 
 Supply `DB_URL`, `DB_USERNAME`, `DB_PASSWORD`, `KEYCLOAK_ISSUER_URI`,
-`KEYCLOAK_JWK_SET_URI`, `KAFKA_BOOTSTRAP_SERVERS`, and `EUREKA_SERVER_URL`. Locally, `compose.local.yml`
+`KEYCLOAK_JWK_SET_URI`, `KAFKA_BOOTSTRAP_SERVERS`, and `EUREKA_SERVER_URL`;
+`INVENTORY_GRPC_PORT` is optional (9084). Locally, `compose.local.yml`
 starts `inventory-microservice-db` with `INVENTORY_DB_USER` and
 `INVENTORY_DB_PASSWORD` from `.env.local`. The default port is 8084. The QA
 deployment of this service is not configured yet (AM-56).

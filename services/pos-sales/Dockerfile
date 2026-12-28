@@ -7,6 +7,7 @@ COPY services/service-registry/pom.xml ./services/service-registry/pom.xml
 COPY services/visual-catalog/pom.xml ./services/visual-catalog/pom.xml
 COPY services/inventory-kardex/pom.xml ./services/inventory-kardex/pom.xml
 COPY services/pos-sales/pom.xml ./services/pos-sales/pom.xml
+COPY contracts/proto ./contracts/proto
 COPY services/pos-sales/src ./services/pos-sales/src
 RUN mvn -B -ntp -pl services/pos-sales -am -DskipTests package
 

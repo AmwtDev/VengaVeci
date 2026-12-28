@@ -12,10 +12,24 @@ checked, never trusted. The contract is `contracts/openapi/pos-sales.yaml`.
 | `POST` | `/api/v1/sales` | OWNER, CASHIER | Record a sale (`Idempotency-Key` required) |
 | `GET` | `/api/v1/sales?limit=&cursor=` | OWNER, CASHIER | The tenant's sales, newest first |
 | `GET` | `/api/v1/sales/{saleId}` | OWNER, CASHIER | Read one sale |
+| `POST` | `/api/v1/sales/availability` | OWNER, CASHIER | Ask Inventory whether the stock covers each quantity |
 
 `POST /api/v1/sales` is in *02 Synchronous API Specification*, section 3.4,
 with the price authority rule of section 4. The two read routes are proposed by
-AM-53 and need product owner approval.
+AM-53 and the availability route by AM-51; they need product owner approval.
+
+## Stock availability (gRPC)
+
+`POST /api/v1/sales/availability` calls Inventory's `StockAvailability`
+service (`contracts/proto/vengaveci/inventory/v1/stock_availability.proto`)
+with the caller's token in the `authorization` metadata. The call has a 500 ms
+deadline and goes through a Resilience4j circuit breaker
+(`inventory-availability`: last 10 calls, opens at 50 % failures after 5
+calls, stays open 10 s). When Inventory is slow, down, or the breaker is open,
+the route still answers 200 with `source: FALLBACK` and every item `UNKNOWN`.
+Authorization and validation errors from Inventory are not failures of
+Inventory: they do not count against the breaker and are returned as 403 or
+400. Recording a sale never waits for this check (AM-58).
 
 ## Rules
 
@@ -66,7 +80,9 @@ Delivery is at least once: Inventory deduplicates by `eventId` (AM-55).
 ## Configuration
 
 Supply `KEYCLOAK_ISSUER_URI`, `KEYCLOAK_JWK_SET_URI`, `EUREKA_SERVER_URL`,
-`CATALOG_SERVICE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, and `AWS_REGION`. Other
+`CATALOG_SERVICE_URL`, `KAFKA_BOOTSTRAP_SERVERS`, `INVENTORY_GRPC_TARGET`
+(`host:port` of Inventory's gRPC server; `INVENTORY_GRPC_TIMEOUT` defaults to
+`500ms`), and `AWS_REGION`. Other
 Kafka client settings (for example MSK authentication) can be passed as
 `SPRING_KAFKA_*` variables. In AWS the DynamoDB client uses the
 pod's IAM role and Terraform creates the table (AM-56). Locally,

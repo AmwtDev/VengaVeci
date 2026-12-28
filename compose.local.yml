@@ -165,8 +165,10 @@ services:
       DB_USERNAME: ${INVENTORY_DB_USER:?Set INVENTORY_DB_USER in .env.local}
       DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.local}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INVENTORY_GRPC_PORT: "9084"
     ports:
       - "127.0.0.1:${INVENTORY_SERVICE_PORT:-8084}:8084"
+      - "127.0.0.1:${INVENTORY_GRPC_HOST_PORT:-9084}:9084"
     depends_on:
       kafka:
         condition: service_started
@@ -199,6 +201,7 @@ services:
       SALES_CREATE_TABLE: "true"
       CATALOG_SERVICE_URL: http://visual-catalog:8083
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INVENTORY_GRPC_TARGET: inventory-kardex:9084
     ports:
       - "127.0.0.1:${SALES_SERVICE_PORT:-8085}:8085"
     depends_on:

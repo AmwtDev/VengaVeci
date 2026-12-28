@@ -39,6 +39,8 @@ spring:
           issuer-uri: ${KEYCLOAK_ISSUER_URI}
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
 inventory:
+  grpc:
+    port: ${INVENTORY_GRPC_PORT:9084}
   events:
     enabled: ${INVENTORY_EVENTS_ENABLED:true}
     sale-recorded-topic: ${SALE_RECORDED_TOPIC:sale.recorded.v1}

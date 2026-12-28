@@ -37,6 +37,9 @@ sales:
       interval: ${SALES_OUTBOX_RELAY_INTERVAL:1s}
       topic:
         sale-recorded: ${SALE_RECORDED_TOPIC:sale.recorded.v1}
+  inventory:
+    grpc-target: ${INVENTORY_GRPC_TARGET}
+    timeout: ${INVENTORY_GRPC_TIMEOUT:500ms}
   catalog:
     base-url: ${CATALOG_SERVICE_URL}
     timeout: ${CATALOG_TIMEOUT:2s}

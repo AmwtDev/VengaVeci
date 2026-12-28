@@ -17,6 +17,10 @@ import org.junit.jupiter.api.Test;
 import org.yaml.snakeyaml.Yaml;
 
 import com.vengaveci.sales.adapter.in.web.ApiErrorResponse;
+import com.vengaveci.sales.adapter.in.web.SalesController.AvailabilityItemRequest;
+import com.vengaveci.sales.adapter.in.web.SalesController.AvailabilityItemResponse;
+import com.vengaveci.sales.adapter.in.web.SalesController.AvailabilityRequest;
+import com.vengaveci.sales.adapter.in.web.SalesController.AvailabilityResponse;
 import com.vengaveci.sales.adapter.in.web.SalesController.RecordSaleRequest;
 import com.vengaveci.sales.adapter.in.web.SalesController.SaleItemRequest;
 import com.vengaveci.sales.adapter.in.web.SalesController.SaleLineResponse;
@@ -49,6 +53,7 @@ class SalesApiContractTests {
 		expected.put("/api/v1/sales", Map.of(
 				"post", Set.of("201", "400", "401", "403", "409", "422", "503"),
 				"get", Set.of("200", "400", "401", "403")));
+		expected.put("/api/v1/sales/availability", Map.of("post", Set.of("200", "400", "401", "403")));
 		expected.put("/api/v1/sales/{saleId}", Map.of("get", Set.of("200", "400", "401", "403", "404")));
 
 		assertEquals(expected.keySet(), paths.keySet());
@@ -66,6 +71,8 @@ class SalesApiContractTests {
 	void requestRecordsMatchTheRequestSchemas() {
 		assertEquals(properties("RecordSaleRequest"), recordComponentNames(RecordSaleRequest.class));
 		assertEquals(properties("SaleItemRequest"), recordComponentNames(SaleItemRequest.class));
+		assertEquals(properties("AvailabilityRequest"), recordComponentNames(AvailabilityRequest.class));
+		assertEquals(properties("AvailabilityItemRequest"), recordComponentNames(AvailabilityItemRequest.class));
 		assertEquals(Set.of("paymentMethod", "items"), required("RecordSaleRequest"));
 		assertEquals(Set.of("productId", "quantity", "clientUnitPriceCents"), required("SaleItemRequest"));
 	}
@@ -76,6 +83,8 @@ class SalesApiContractTests {
 				"Sale", SaleResponse.class,
 				"SaleLine", SaleLineResponse.class,
 				"SaleList", SaleListResponse.class,
+				"AvailabilityResult", AvailabilityResponse.class,
+				"AvailabilityItem", AvailabilityItemResponse.class,
 				"Error", ApiErrorResponse.class);
 		responses.forEach((schema, type) -> {
 			assertEquals(required(schema), recordComponentNames(type), schema);
