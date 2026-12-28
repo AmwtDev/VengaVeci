@@ -2,7 +2,7 @@ openapi: 3.0.3
 info:
   title: VengaVeci Expenses and Waste API
   version: 0.1.0
-  description: Sprint 4 Expenses and Waste operations (AM-64, AM-65, AM-66). Routes are proposed by these issues and
+  description: Sprint 4 Expenses and Waste operations (AM-64, AM-65, AM-66, AM-68). Routes are proposed by these issues and
     need product owner approval; 02 Synchronous API Specification does not list them yet. Errors use the shared DEC-37
     format. The tenant always comes from the verified tenant_id claim. Money is integer cents; waste quantities are
     exact decimals with up to three places.
@@ -228,6 +228,112 @@ paths:
           $ref: '#/components/responses/Forbidden'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/waste/{wasteId}/evidence:
+    post:
+      tags:
+      - Waste
+      operationId: requestWasteEvidenceUpload
+      summary: Get a time-limited URL to upload an evidence photograph
+      description: Registers a pending photograph of the waste record and returns a presigned URL. The client PUTs
+        the file to that URL with the returned headers before it expires (5 minutes), then calls the confirmation
+        route. JPEG, PNG or WebP, at most 10 MB, at most 5 photographs per record. OWNER or CASHIER (AM-68).
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/WasteIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEvidenceRequest'
+            examples:
+              photo:
+                value:
+                  contentType: image/jpeg
+                  sizeBytes: 245760
+      responses:
+        '201':
+          description: Pending photograph registered, with its upload URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceUpload'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/EvidenceConflict'
+    get:
+      tags:
+      - Waste
+      operationId: listWasteEvidence
+      summary: List the evidence photographs of a waste record
+      description: Uploaded photographs come with a download URL that expires after 5 minutes. OWNER or CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/WasteIdPath'
+      responses:
+        '200':
+          description: The photographs, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/waste/{wasteId}/evidence/{evidenceId}/confirmation:
+    post:
+      tags:
+      - Waste
+      operationId: confirmWasteEvidence
+      summary: Confirm that a photograph was uploaded
+      description: The service checks the stored file. A file that is missing gives 409; one that is larger than
+        10 MB or of another type than declared is deleted and gives 422. Confirming twice returns the same result.
+        OWNER or CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/WasteIdPath'
+      - name: evidenceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Identifier'
+      responses:
+        '200':
+          description: The photograph, now UPLOADED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidence'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/EvidenceConflict'
+        '422':
+          $ref: '#/components/responses/EvidenceRejected'
 components:
   securitySchemes:
     bearerAuth:
@@ -252,6 +358,12 @@ components:
         type: string
         pattern: ^[A-Za-z0-9._:-]{1,100}$
       example: gasto-2026-12-28-luz
+    WasteIdPath:
+      name: wasteId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
     FromDate:
       name: from
       in: query
@@ -354,6 +466,34 @@ components:
               value:
                 code: WASTE_NOT_FOUND
                 message: The waste record was not found.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    EvidenceConflict:
+      description: EVIDENCE_LIMIT_REACHED (5 photographs already) or EVIDENCE_NOT_UPLOADED (nothing stored yet).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notUploaded:
+              value:
+                code: EVIDENCE_NOT_UPLOADED
+                message: The photograph has not been uploaded yet.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    EvidenceRejected:
+      description: The stored file is larger than 10 MB or not of the declared type; it was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            rejected:
+              value:
+                code: EVIDENCE_REJECTED
+                message: The uploaded file is not an allowed image or is too large; it was removed.
                 details: []
                 correlationId: corr-91da52f1
                 timestamp: '2026-12-28T12:00:00Z'
@@ -561,6 +701,102 @@ components:
         nextCursor:
           type: string
           nullable: true
+    EvidenceStatus:
+      type: string
+      enum:
+      - PENDING_UPLOAD
+      - UPLOADED
+    CreateEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - contentType
+      - sizeBytes
+      properties:
+        contentType:
+          type: string
+          enum:
+          - image/jpeg
+          - image/png
+          - image/webp
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10485760
+    EvidenceUpload:
+      type: object
+      required:
+      - evidenceId
+      - status
+      - uploadUrl
+      - uploadMethod
+      - uploadHeaders
+      - expiresAt
+      properties:
+        evidenceId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          $ref: '#/components/schemas/EvidenceStatus'
+        uploadUrl:
+          type: string
+          description: Presigned URL of the private bucket. Treat it as a secret until it expires.
+        uploadMethod:
+          type: string
+          enum:
+          - PUT
+        uploadHeaders:
+          type: object
+          description: Headers the upload must carry, such as Content-Type.
+          additionalProperties:
+            type: string
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    Evidence:
+      type: object
+      required:
+      - evidenceId
+      - contentType
+      - status
+      - sizeBytes
+      - createdAt
+      - uploadedAt
+      - downloadUrl
+      - downloadExpiresAt
+      properties:
+        evidenceId:
+          $ref: '#/components/schemas/Identifier'
+        contentType:
+          type: string
+        status:
+          $ref: '#/components/schemas/EvidenceStatus'
+        sizeBytes:
+          type: integer
+          format: int64
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        uploadedAt:
+          type: string
+          format: date-time
+          nullable: true
+        downloadUrl:
+          type: string
+          nullable: true
+          description: Present in lists for uploaded photographs; expires at downloadExpiresAt.
+        downloadExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+    EvidenceList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Evidence'
     Error:
       type: object
       required:

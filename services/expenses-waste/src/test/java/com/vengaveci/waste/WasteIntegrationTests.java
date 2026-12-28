@@ -102,6 +102,9 @@ class WasteIntegrationTests {
 			.withExposedPorts(8080)
 			.withStartupTimeout(java.time.Duration.ofMinutes(10));
 
+	private static final GenericContainer<?> S3MOCK = new GenericContainer<>("adobe/s3mock:3.12.0")
+			.withExposedPorts(9090);
+
 	private static final HttpClient HTTP_CLIENT = HttpClient.newHttpClient();
 	private static final ObjectMapper OBJECT_MAPPER = new ObjectMapper();
 	private static String issuerUri;
@@ -132,12 +135,16 @@ class WasteIntegrationTests {
 		if (KAFKA.isRunning()) {
 			KAFKA.stop();
 		}
+		if (S3MOCK.isRunning()) {
+			S3MOCK.stop();
+		}
 	}
 
 	@DynamicPropertySource
 	static void configureProperties(DynamicPropertyRegistry registry) {
 		POSTGRES.start();
 		KAFKA.start();
+		S3MOCK.start();
 		KEYCLOAK.start();
 		issuerUri = "http://" + KEYCLOAK.getHost() + ":" + KEYCLOAK.getMappedPort(8080) + "/realms/" + REALM;
 
@@ -146,6 +153,10 @@ class WasteIntegrationTests {
 		registry.add("DB_PASSWORD", POSTGRES::getPassword);
 		registry.add("KAFKA_BOOTSTRAP_SERVERS", KAFKA::getBootstrapServers);
 		registry.add("waste.outbox.relay.interval", () -> "200ms");
+		String s3 = "http://" + S3MOCK.getHost() + ":" + S3MOCK.getMappedPort(9090);
+		registry.add("S3_ENDPOINT", () -> s3);
+		registry.add("S3_PUBLIC_ENDPOINT", () -> s3);
+		registry.add("WASTE_EVIDENCE_CREATE_BUCKET", () -> "true");
 		registry.add("KEYCLOAK_ISSUER_URI", () -> issuerUri);
 		registry.add("KEYCLOAK_JWK_SET_URI", () -> issuerUri + "/protocol/openid-connect/certs");
 		registry.add("CONFIG_SERVER_URL", () -> "");
@@ -320,6 +331,56 @@ class WasteIntegrationTests {
 
 	@Test
 	@Order(6)
+	void evidencePhotographIsUploadedThroughATimeLimitedUrlAndCheckedBeforeItIsAccepted() throws Exception {
+		String wasteId = (String) items(request(HttpMethod.GET, WASTE, ownerAToken, null, Map.of())).get(0)
+				.get("wasteId");
+		String evidencePath = WASTE + "/" + wasteId + "/evidence";
+		byte[] photo = new byte[] {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, 1, 2, 3, 4, 5};
+
+		Response ticket = request(HttpMethod.POST, evidencePath, cashierToken,
+				Map.of("contentType", "image/jpeg", "sizeBytes", photo.length), Map.of());
+		assertEquals(HttpStatus.CREATED, ticket.status(), String.valueOf(ticket.body()));
+		assertEquals("PENDING_UPLOAD", ticket.body().get("status"));
+		assertEquals("PUT", ticket.body().get("uploadMethod"));
+		String evidenceId = (String) ticket.body().get("evidenceId");
+		String confirmation = evidencePath + "/" + evidenceId + "/confirmation";
+		assertEquals(HttpStatus.CONFLICT, request(HttpMethod.POST, confirmation, cashierToken, null, Map.of()).status());
+
+		assertEquals(200, put((String) ticket.body().get("uploadUrl"), "image/jpeg", photo));
+		Response confirmed = request(HttpMethod.POST, confirmation, cashierToken, null, Map.of());
+		assertEquals(HttpStatus.OK, confirmed.status(), String.valueOf(confirmed.body()));
+		assertEquals("UPLOADED", confirmed.body().get("status"));
+		assertEquals(photo.length, ((Number) confirmed.body().get("sizeBytes")).intValue());
+
+		Map<String, Object> listed = items(request(HttpMethod.GET, evidencePath, ownerAToken, null, Map.of())).get(0);
+		HttpResponse<byte[]> download = HTTP_CLIENT.send(
+				HttpRequest.newBuilder(URI.create((String) listed.get("downloadUrl"))).GET().build(),
+				HttpResponse.BodyHandlers.ofByteArray());
+		assertEquals(200, download.statusCode());
+		assertTrue(java.util.Arrays.equals(photo, download.body()));
+
+		Response other = request(HttpMethod.POST, evidencePath, cashierToken,
+				Map.of("contentType", "image/png", "sizeBytes", 4), Map.of());
+		assertEquals(200, put((String) other.body().get("uploadUrl"), "text/html", "<p>".getBytes()));
+		Response rejected = request(HttpMethod.POST,
+				evidencePath + "/" + other.body().get("evidenceId") + "/confirmation", cashierToken, null, Map.of());
+		assertEquals(HttpStatus.UNPROCESSABLE_CONTENT, rejected.status());
+		assertEquals("EVIDENCE_REJECTED", rejected.body().get("code"));
+
+		assertEquals(HttpStatus.NOT_FOUND, request(HttpMethod.GET, evidencePath, ownerBToken, null, Map.of()).status());
+		assertEquals(HttpStatus.NOT_FOUND, request(HttpMethod.POST, evidencePath, ownerBToken,
+				Map.of("contentType", "image/jpeg", "sizeBytes", 10), Map.of()).status());
+	}
+
+	private static int put(String url, String contentType, byte[] body) throws IOException, InterruptedException {
+		return HTTP_CLIENT.send(HttpRequest.newBuilder(URI.create(url))
+				.header("Content-Type", contentType)
+				.PUT(HttpRequest.BodyPublishers.ofByteArray(body))
+				.build(), HttpResponse.BodyHandlers.discarding()).statusCode();
+	}
+
+	@Test
+	@Order(7)
 	@ExtendWith(OutputCaptureExtension.class)
 	void serviceDoesNotLogBearerTokensOrClientSecret(CapturedOutput output) {
 		request(HttpMethod.GET, WASTE, ownerAToken, null, Map.of());
@@ -328,7 +389,7 @@ class WasteIntegrationTests {
 	}
 
 	@Test
-	@Order(7)
+	@Order(8)
 	void readinessRequiresDatabaseAndLivenessRemainsHealthy() {
 		assertEquals(HttpStatus.OK,
 				request(HttpMethod.GET, "/actuator/health/readiness", null, null, Map.of()).status());

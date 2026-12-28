@@ -13,6 +13,10 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
+import com.vengaveci.waste.application.exception.EvidenceLimitReachedException;
+import com.vengaveci.waste.application.exception.EvidenceNotFoundException;
+import com.vengaveci.waste.application.exception.EvidenceNotUploadedException;
+import com.vengaveci.waste.application.exception.EvidenceRejectedException;
 import com.vengaveci.waste.application.exception.ExpenseNotFoundException;
 import com.vengaveci.waste.application.exception.IdempotencyKeyReusedException;
 import com.vengaveci.waste.application.exception.InvalidRequestException;
@@ -84,6 +88,29 @@ public class ApiExceptionHandler {
 	@ExceptionHandler(WasteNotFoundException.class)
 	ResponseEntity<ApiErrorResponse> wasteNotFound(HttpServletRequest request) {
 		return error(request, HttpStatus.NOT_FOUND, "WASTE_NOT_FOUND", "The waste record was not found.", List.of());
+	}
+
+	@ExceptionHandler(EvidenceNotFoundException.class)
+	ResponseEntity<ApiErrorResponse> evidenceNotFound(HttpServletRequest request) {
+		return error(request, HttpStatus.NOT_FOUND, "EVIDENCE_NOT_FOUND", "The evidence was not found.", List.of());
+	}
+
+	@ExceptionHandler(EvidenceLimitReachedException.class)
+	ResponseEntity<ApiErrorResponse> evidenceLimitReached(HttpServletRequest request) {
+		return error(request, HttpStatus.CONFLICT, "EVIDENCE_LIMIT_REACHED",
+				"The waste record already has the most evidence photographs allowed.", List.of());
+	}
+
+	@ExceptionHandler(EvidenceNotUploadedException.class)
+	ResponseEntity<ApiErrorResponse> evidenceNotUploaded(HttpServletRequest request) {
+		return error(request, HttpStatus.CONFLICT, "EVIDENCE_NOT_UPLOADED",
+				"The photograph has not been uploaded yet.", List.of());
+	}
+
+	@ExceptionHandler(EvidenceRejectedException.class)
+	ResponseEntity<ApiErrorResponse> evidenceRejected(HttpServletRequest request) {
+		return error(request, HttpStatus.UNPROCESSABLE_CONTENT, "EVIDENCE_REJECTED",
+				"The uploaded file is not an allowed image or is too large; it was removed.", List.of());
 	}
 
 	private static ResponseEntity<ApiErrorResponse> validation(HttpServletRequest request, List<String> details) {
