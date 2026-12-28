@@ -41,3 +41,14 @@ GitHub Actions runs `.github/workflows/ci.yml` for pull requests and pushes to `
 Merging a pull request into `QA` triggers `.github/workflows/deploy-qa.yml`, which provisions the QA network, EKS, RDS, private S3, ECR, internal ALB and API Gateway edge, then deploys Keycloak, Eureka, Identity Tenant, Store Config, and the web BFF. The cluster uses managed EC2 workers; Fargate is not configured. See [the Terraform environment guide](infra/terraform/README.md) for required GitHub environment variables/secrets, DNS, and deployment behavior. The QA branch is `QA`; the Terraform environment directory is lowercase `qa`.
 
 After the first successful deploy, Deploy QA only does what changed since the last successful QA deploy, whose commit it keeps next to the Terraform state. A change in one microservice rebuilds and rolls out only that service; Terraform runs only when `infra/terraform` changes, and the database and Keycloak bootstrap jobs run only when their files change. Changes to the workflow itself, a missing record, or a manual run with **full** checked deploy everything. Each run's summary shows its plan.
+
+Both QA workflows can also be started with a tag, which does not need them on `main`. A tag always acts on the head of the `QA` branch:
+
+- `deploy-qa-*` deploys what changed since the last successful QA deploy; `deploy-qa-full-*` provisions and deploys everything.
+- `destroy-qa-*` runs Destroy QA, which removes everything Terraform created for QA and keeps the state bucket.
+
+```
+git fetch origin QA
+git tag deploy-qa-2026-12-28 origin/QA
+git push origin deploy-qa-2026-12-28
+```
