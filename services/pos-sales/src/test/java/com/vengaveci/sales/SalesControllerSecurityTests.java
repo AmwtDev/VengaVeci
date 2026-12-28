@@ -38,6 +38,7 @@ import com.vengaveci.sales.application.exception.CatalogUnavailableException;
 import com.vengaveci.sales.application.exception.PriceMismatchException;
 import com.vengaveci.sales.application.exception.ProductNotForSaleException;
 import com.vengaveci.sales.application.exception.SaleNotFoundException;
+import com.vengaveci.sales.application.port.out.StockAvailability;
 import com.vengaveci.sales.application.usecase.RecordSaleUseCase;
 import com.vengaveci.sales.application.usecase.SaleQueryUseCase;
 import com.vengaveci.sales.application.usecase.SaleResult;
@@ -79,6 +80,9 @@ class SalesControllerSecurityTests {
 
 	@MockitoBean
 	private JwtDecoder salesJwtDecoder;
+
+	@MockitoBean
+	private StockAvailability stockAvailability;
 
 	private static RequestPostProcessor staff(String role) {
 		return jwt()
@@ -215,5 +219,27 @@ class SalesControllerSecurityTests {
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.code").value("NOT_FOUND"));
 		verify(saleQuery).get(TENANT_ID, missing);
+	}
+
+	@Test
+	void cashierChecksAvailabilityWithTheirOwnTokenAndOtherRolesCannot() throws Exception {
+		when(stockAvailability.check(any(), any())).thenReturn(new StockAvailability.Result(
+				StockAvailability.Source.FALLBACK,
+				List.of(new StockAvailability.ItemAvailability(PRODUCT_ID, null, StockAvailability.Status.UNKNOWN))));
+		String body = "{\"items\":[{\"productId\":\"" + PRODUCT_ID + "\",\"quantity\":2.5}]}";
+		mockMvc.perform(post(SALES + "/availability").contentType(MediaType.APPLICATION_JSON).content(body)
+						.with(staff("CASHIER")))
+				.andExpect(status().isOk())
+				.andExpect(jsonPath("$.source").value("FALLBACK"))
+				.andExpect(jsonPath("$.items[0].status").value("UNKNOWN"));
+		verify(stockAvailability).check(any(), eq(List.of(new StockAvailability.Item(PRODUCT_ID, new BigDecimal("2.500")))));
+
+		mockMvc.perform(post(SALES + "/availability").contentType(MediaType.APPLICATION_JSON).content(body)
+						.with(staff("CUSTOMER")))
+				.andExpect(status().isForbidden());
+		mockMvc.perform(post(SALES + "/availability").contentType(MediaType.APPLICATION_JSON)
+						.content("{\"items\":[{\"productId\":\"nope\",\"quantity\":1}]}").with(staff("OWNER")))
+				.andExpect(status().isBadRequest())
+				.andExpect(jsonPath("$.details[0]").value("items[0].productId"));
 	}
 }

@@ -53,6 +53,18 @@ import org.apache.kafka.common.serialization.StringDeserializer;
 import org.apache.kafka.common.serialization.StringSerializer;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.vengaveci.contracts.inventory.v1.CheckAvailabilityRequest;
+import com.vengaveci.contracts.inventory.v1.CheckAvailabilityResponse;
+import com.vengaveci.contracts.inventory.v1.ItemRequest;
+import com.vengaveci.contracts.inventory.v1.StockAvailabilityGrpc;
+import com.vengaveci.inventory.adapter.in.grpc.GrpcServer;
+
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
+import io.grpc.Metadata;
+import io.grpc.Status;
+import io.grpc.StatusRuntimeException;
+import io.grpc.stub.MetadataUtils;
 
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestMethodOrder(OrderAnnotation.class)
@@ -120,6 +132,9 @@ class InventoryIntegrationTests {
 	private static final UUID RICE = UUID.randomUUID();
 	private static final UUID BREAD = UUID.randomUUID();
 
+	@Autowired
+	private GrpcServer grpcServer;
+
 	@LocalServerPort
 	private int port;
 
@@ -150,6 +165,7 @@ class InventoryIntegrationTests {
 		registry.add("DB_USERNAME", POSTGRES::getUsername);
 		registry.add("DB_PASSWORD", POSTGRES::getPassword);
 		registry.add("KAFKA_BOOTSTRAP_SERVERS", KAFKA::getBootstrapServers);
+		registry.add("inventory.grpc.port", () -> "0");
 		registry.add("inventory.events.retry.max-elapsed", () -> "1s");
 		registry.add("KEYCLOAK_ISSUER_URI", () -> issuerUri);
 		registry.add("KEYCLOAK_JWK_SET_URI", () -> issuerUri + "/protocol/openid-connect/certs");
@@ -322,6 +338,60 @@ class InventoryIntegrationTests {
 		assertEquals("VALIDATION_ERROR", response.body().get("code"));
 		assertEquals(List.of("items[0].quantity"), response.body().get("details"));
 		assertErrorShape(response.body());
+	}
+
+	@Test
+	@Order(6)
+	void stockAvailabilityOverGrpcUsesTheCallersTenantAndRejectsOthers() {
+		ManagedChannel channel = ManagedChannelBuilder.forAddress("127.0.0.1", grpcServer.port()).usePlaintext().build();
+		try {
+			CheckAvailabilityRequest request = CheckAvailabilityRequest.newBuilder()
+					.addItems(ItemRequest.newBuilder().setProductId(RICE.toString()).setQuantity("12.5"))
+					.addItems(ItemRequest.newBuilder().setProductId(BREAD.toString()).setQuantity("1000"))
+					.addItems(ItemRequest.newBuilder().setProductId(UUID.randomUUID().toString()).setQuantity("1"))
+					.build();
+			CheckAvailabilityResponse cashier = grpc(channel, cashierToken).checkAvailability(request);
+			assertEquals("12.500", cashier.getItems(0).getOnHand());
+			assertTrue(cashier.getItems(0).getAvailable());
+			assertEquals(0, new BigDecimal(cashier.getItems(1).getOnHand()).compareTo(onHand(TENANT_A, BREAD)));
+			assertFalse(cashier.getItems(1).getAvailable());
+			assertEquals("0.000", cashier.getItems(2).getOnHand());
+			assertFalse(cashier.getItems(2).getAvailable());
+
+			// Tenant B gets its own stock of the same product, never tenant A's.
+			BigDecimal tenantBRice = new BigDecimal(
+					grpc(channel, ownerBToken).checkAvailability(request).getItems(0).getOnHand());
+			assertEquals(0, tenantBRice.compareTo(onHand(TENANT_B, RICE)));
+			assertTrue(tenantBRice.compareTo(new BigDecimal("12.500")) != 0);
+			assertGrpcStatus(Status.Code.UNAUTHENTICATED,
+					() -> StockAvailabilityGrpc.newBlockingStub(channel).checkAvailability(request));
+			assertGrpcStatus(Status.Code.UNAUTHENTICATED,
+					() -> grpc(channel, wrongAudienceToken).checkAvailability(request));
+			assertGrpcStatus(Status.Code.PERMISSION_DENIED,
+					() -> grpc(channel, noTenantToken).checkAvailability(request));
+			assertGrpcStatus(Status.Code.PERMISSION_DENIED,
+					() -> grpc(channel, forbiddenTokens.get("CUSTOMER")).checkAvailability(request));
+			assertGrpcStatus(Status.Code.INVALID_ARGUMENT, () -> grpc(channel, cashierToken).checkAvailability(
+					CheckAvailabilityRequest.newBuilder().addItems(ItemRequest.newBuilder()
+							.setProductId(RICE.toString()).setQuantity("1.0001")).build()));
+			assertGrpcStatus(Status.Code.INVALID_ARGUMENT,
+					() -> grpc(channel, cashierToken).checkAvailability(CheckAvailabilityRequest.getDefaultInstance()));
+		} finally {
+			channel.shutdownNow();
+		}
+	}
+
+	private static StockAvailabilityGrpc.StockAvailabilityBlockingStub grpc(ManagedChannel channel, String token) {
+		Metadata headers = new Metadata();
+		headers.put(Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER), "Bearer " + token);
+		return StockAvailabilityGrpc.newBlockingStub(channel)
+				.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
+	}
+
+	private static void assertGrpcStatus(Status.Code expected, Runnable call) {
+		StatusRuntimeException exception = org.junit.jupiter.api.Assertions.assertThrows(
+				StatusRuntimeException.class, call::run);
+		assertEquals(expected, exception.getStatus().getCode());
 	}
 
 	@Test

@@ -156,6 +156,8 @@ class SalesIntegrationTests {
 		registry.add("CATALOG_SERVICE_URL", CATALOG::baseUrl);
 		registry.add("KAFKA_BOOTSTRAP_SERVERS", KAFKA::getBootstrapServers);
 		registry.add("SALES_OUTBOX_RELAY_INTERVAL", () -> "200ms");
+		// Nothing listens here: Inventory is down for this test, so availability must fall back.
+		registry.add("INVENTORY_GRPC_TARGET", () -> "127.0.0.1:1");
 		registry.add("KEYCLOAK_ISSUER_URI", () -> issuerUri);
 		registry.add("KEYCLOAK_JWK_SET_URI", () -> issuerUri + "/protocol/openid-connect/certs");
 		registry.add("CONFIG_SERVER_URL", () -> "");
@@ -330,6 +332,18 @@ class SalesIntegrationTests {
 		CATALOG.failing = false;
 		assertEquals(HttpStatus.CREATED, request(HttpMethod.POST, SALES, cashierToken, saleBody(line(RICE, 1, 125)),
 				Map.of("Idempotency-Key", "pos-1:0009")).status());
+	}
+
+	@Test
+	@Order(6)
+	void availabilityFallsBackToUnknownWhenInventoryIsDownAndSalesStillWork() {
+		Response availability = request(HttpMethod.POST, SALES + "/availability", cashierToken,
+				Map.of("items", List.of(Map.of("productId", RICE.toString(), "quantity", 1))), Map.of());
+		assertEquals(HttpStatus.OK, availability.status());
+		assertEquals("FALLBACK", availability.body().get("source"));
+		assertEquals("UNKNOWN", items(availability).get(0).get("status"));
+		assertEquals(HttpStatus.CREATED, request(HttpMethod.POST, SALES, cashierToken, saleBody(line(RICE, 1, 125)),
+				Map.of("Idempotency-Key", "pos-1:0010")).status());
 	}
 
 	@Test

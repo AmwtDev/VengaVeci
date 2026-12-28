@@ -2,10 +2,10 @@ openapi: 3.0.3
 info:
   title: VengaVeci POS Sales API
   version: 0.1.0
-  description: Sprint 3 POS Sales operations (AM-52, AM-53). POST /api/v1/sales is listed in 02 Synchronous API
-    Specification, section 3.4, with the price authority rule of section 4; the two read routes are proposed by
-    AM-53 and need product owner approval. Errors use the shared DEC-37 format. The tenant always comes from the
-    verified tenant_id claim; a tenantId in a request body is ignored.
+  description: Sprint 3 POS Sales operations (AM-52, AM-53, AM-51). POST /api/v1/sales is listed in 02 Synchronous
+    API Specification, section 3.4, with the price authority rule of section 4; the read routes (AM-53) and the
+    availability check (AM-51) are proposed and need product owner approval. Errors use the shared DEC-37 format.
+    The tenant always comes from the verified tenant_id claim; a tenantId in a request body is ignored.
 servers:
 - url: /
 tags:
@@ -147,6 +147,53 @@ paths:
                       clientOccurredAt: '2026-12-28T11:59:58Z'
                       occurredAt: '2026-12-28T12:00:00Z'
                     nextCursor: null
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/sales/availability:
+    post:
+      tags:
+      - POS Sales
+      operationId: checkStockAvailability
+      summary: Check stock availability
+      description: Asks Inventory, over gRPC with the caller's token, whether the tenant has each quantity on hand.
+        It only informs the POS and never blocks a sale. When Inventory does not answer within the timeout, or the
+        circuit breaker is open, it answers 200 with source FALLBACK and status UNKNOWN. Proposed by AM-51. OWNER
+        and CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AvailabilityRequest'
+            examples:
+              check:
+                value:
+                  items:
+                  - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                    quantity: 2
+      responses:
+        '200':
+          description: Availability per product.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AvailabilityResult'
+              examples:
+                available:
+                  value:
+                    source: INVENTORY
+                    items:
+                    - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                      onHand: 12.5
+                      status: AVAILABLE
         '400':
           $ref: '#/components/responses/ValidationError'
         '401':
@@ -472,6 +519,62 @@ components:
           type: string
           nullable: true
           description: Pass as cursor for the next, older page; null on the last page.
+    AvailabilityRequest:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/AvailabilityItemRequest'
+    AvailabilityItemRequest:
+      type: object
+      required:
+      - productId
+      - quantity
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+    AvailabilityResult:
+      type: object
+      required:
+      - source
+      - items
+      properties:
+        source:
+          type: string
+          enum:
+          - INVENTORY
+          - FALLBACK
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/AvailabilityItem'
+    AvailabilityItem:
+      type: object
+      required:
+      - productId
+      - onHand
+      - status
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        onHand:
+          type: number
+          multipleOf: 0.001
+          nullable: true
+          description: Null when Inventory did not answer; may be negative.
+        status:
+          type: string
+          enum:
+          - AVAILABLE
+          - INSUFFICIENT
+          - UNKNOWN
     Error:
       type: object
       required:

@@ -14,6 +14,8 @@ sales:
   dynamodb:
     endpoint: ${DYNAMODB_ENDPOINT:http://127.0.0.1:8000}
     create-table: ${SALES_CREATE_TABLE:true}
+  inventory:
+    grpc-target: ${INVENTORY_GRPC_TARGET:127.0.0.1:9084}
   catalog:
     base-url: ${CATALOG_SERVICE_URL:http://127.0.0.1:8083}
 

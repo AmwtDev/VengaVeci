@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import com.vengaveci.sales.application.port.out.StockAvailability;
 import com.vengaveci.sales.application.usecase.NewSale;
 import com.vengaveci.sales.application.usecase.RecordSaleUseCase;
 import com.vengaveci.sales.application.usecase.SaleQueryUseCase;
@@ -51,11 +52,17 @@ public class SalesController {
 	private final RecordSaleUseCase recordSale;
 	private final SaleQueryUseCase saleQuery;
 	private final CallerTenantResolver callerTenant;
+	private final StockAvailability stockAvailability;
 
-	public SalesController(RecordSaleUseCase recordSale, SaleQueryUseCase saleQuery, CallerTenantResolver callerTenant) {
+	public SalesController(
+			RecordSaleUseCase recordSale,
+			SaleQueryUseCase saleQuery,
+			CallerTenantResolver callerTenant,
+			StockAvailability stockAvailability) {
 		this.recordSale = recordSale;
 		this.saleQuery = saleQuery;
 		this.callerTenant = callerTenant;
+		this.stockAvailability = stockAvailability;
 	}
 
 	@PostMapping
@@ -110,6 +117,43 @@ public class SalesController {
 				RequestValues.optionalUuid(cursor, "cursor"),
 				RequestValues.limit(limit, DEFAULT_LIMIT, MAX_LIMIT));
 		return new SaleListResponse(page.sales().stream().map(SaleResponse::from).toList(), page.nextCursor());
+	}
+
+	/** Stock check for the POS screen (AM-51). It never blocks a sale; source FALLBACK means Inventory did not answer. */
+	@PostMapping("/availability")
+	@PreAuthorize("@salesAccess.permits(authentication, 'CHECK_AVAILABILITY')")
+	public AvailabilityResponse availability(
+			@Valid @RequestBody AvailabilityRequest request,
+			@AuthenticationPrincipal Jwt jwt) {
+		callerTenant.resolve(jwt);
+		List<StockAvailability.Item> items = new ArrayList<>();
+		for (int index = 0; index < request.items().size(); index++) {
+			AvailabilityItemRequest item = request.items().get(index);
+			items.add(new StockAvailability.Item(
+					RequestValues.uuid(item.productId(), "items[" + index + "].productId"),
+					item.quantity().setScale(3, java.math.RoundingMode.UNNECESSARY)));
+		}
+		StockAvailability.Result result = stockAvailability.check(jwt.getTokenValue(), items);
+		return new AvailabilityResponse(result.source().name(), result.items().stream()
+				.map(item -> new AvailabilityItemResponse(
+						item.productId().toString(), item.onHand(), item.status().name()))
+				.toList());
+	}
+
+	public record AvailabilityRequest(
+			@NotNull @Size(min = 1, max = 100) List<@Valid @NotNull AvailabilityItemRequest> items) {
+	}
+
+	public record AvailabilityItemRequest(
+			@NotNull String productId,
+			@NotNull @DecimalMin(value = "0", inclusive = false) @DecimalMax("10000") @Digits(integer = 5, fraction = 3)
+			BigDecimal quantity) {
+	}
+
+	public record AvailabilityItemResponse(String productId, BigDecimal onHand, String status) {
+	}
+
+	public record AvailabilityResponse(String source, List<AvailabilityItemResponse> items) {
 	}
 
 	public record RecordSaleRequest(
