@@ -59,6 +59,15 @@ claim (AR-02, NFR-05); a `tenantId` in the request is ignored. `CASHIER`,
   so an Athena table can partition on all three. The tenant is hashed so that
   listings do not reveal tenant ids.
 
+## Schema migrations
+
+Flyway owns the schema. Outside Production the service applies pending
+migrations at startup with the migration user. With the `production` profile it
+only validates the schema, with its own user, and refuses to start if a
+migration is missing, altered, or newer than the code: the release pipeline must
+migrate first. The service user can read `flyway_schema_history` but not change
+it.
+
 ## Running locally
 
 `compose.local.yml` starts `analytics-audit` on port 8089 with
