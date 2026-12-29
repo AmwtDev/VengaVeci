@@ -26,7 +26,7 @@ spec:
             - /bin/bash
             - -ceu
             - |
-              for topic in sale.recorded.v1 sale.recorded.v1.dlq stock.adjusted.v1 waste.recorded.v1 waste.recorded.v1.dlq; do
+              for topic in sale.recorded.v1 sale.recorded.v1.dlq stock.adjusted.v1 stock.received.v1 stock.risk-detected.v1 waste.recorded.v1 waste.recorded.v1.dlq; do
                 /opt/kafka/bin/kafka-topics.sh --bootstrap-server "$KAFKA_BOOTSTRAP_SERVERS" \
                   --create --if-not-exists --topic "$topic" --partitions 3 --replication-factor 2
               done

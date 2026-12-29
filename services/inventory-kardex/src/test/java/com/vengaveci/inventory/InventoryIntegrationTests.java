@@ -1,5 +1,11 @@
 package com.vengaveci.inventory;
 
+import com.vengaveci.inventory.application.port.out.StockRiskRepository;
+import com.vengaveci.inventory.application.usecase.DetectStockRiskUseCase;
+import com.vengaveci.inventory.application.usecase.OutboxRelay;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import java.time.LocalDate;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
@@ -131,6 +137,16 @@ class InventoryIntegrationTests {
 	private static String cashierToken;
 	private static final UUID RICE = UUID.randomUUID();
 	private static final UUID BREAD = UUID.randomUUID();
+	private static final UUID MILK = UUID.randomUUID();
+
+	@Autowired
+	private DetectStockRiskUseCase detectStockRisk;
+
+	@Autowired
+	private OutboxRelay outboxRelay;
+
+	@Autowired
+	private PlatformTransactionManager transactionManager;
 
 	@Autowired
 	private GrpcServer grpcServer;
@@ -167,6 +183,9 @@ class InventoryIntegrationTests {
 		registry.add("KAFKA_BOOTSTRAP_SERVERS", KAFKA::getBootstrapServers);
 		registry.add("inventory.grpc.port", () -> "0");
 		registry.add("inventory.events.retry.max-elapsed", () -> "1s");
+		// The tests run the relay and the risk job themselves, at the moment they check them.
+		registry.add("inventory.outbox.relay.interval", () -> "1h");
+		registry.add("inventory.risk.initial-delay", () -> "1h");
 		registry.add("KEYCLOAK_ISSUER_URI", () -> issuerUri);
 		registry.add("KEYCLOAK_JWK_SET_URI", () -> issuerUri + "/protocol/openid-connect/certs");
 		registry.add("CONFIG_SERVER_URL", () -> "");
@@ -476,6 +495,66 @@ class InventoryIntegrationTests {
 
 	@Test
 	@Order(9)
+	void lotsThatWillNotSellBeforeExpiryRaiseOneRiskEventEachAndTheOutboxReachesKafka() throws Exception {
+		LocalDate today = LocalDate.now(DetectStockRiskUseCase.STORE_ZONE);
+		Response receiptA = request(HttpMethod.POST, RECEIPTS, ownerAToken, Map.of("items", List.of(
+				Map.of("productId", MILK.toString(), "quantity", 10, "unitCostCents", 85, "expiresOn", today.plusDays(1).toString()),
+				Map.of("productId", MILK.toString(), "quantity", 5, "unitCostCents", 85, "expiresOn", today.plusDays(20).toString()))),
+				Map.of());
+		assertEquals(HttpStatus.CREATED, receiptA.status(), String.valueOf(receiptA.body()));
+		String expiringLot = (String) items(receiptA).get(0).get("lotId");
+		Response receiptB = request(HttpMethod.POST, RECEIPTS, ownerBToken, Map.of("items", List.of(
+				Map.of("productId", MILK.toString(), "quantity", 4, "unitCostCents", 90, "expiresOn", today.toString()))),
+				Map.of());
+		assertEquals(HttpStatus.CREATED, receiptB.status());
+
+		// Tenant A sold 2 bottles today: 15 on hand, the later lot holds 5, the expiring one 8.
+		String saleId = UUID.randomUUID().toString();
+		String eventId = UUID.randomUUID().toString();
+		try (KafkaProducer<String, String> producer = producer()) {
+			producer.send(new ProducerRecord<>("sale.recorded.v1", TENANT_A.toString(), OBJECT_MAPPER.writeValueAsString(Map.of(
+					"eventId", eventId, "eventType", "SaleRecorded.v1", "schemaVersion", 1,
+					"occurredAt", java.time.Instant.now().toString(), "tenantId", TENANT_A.toString(),
+					"aggregateType", "Sale", "aggregateId", saleId, "correlationId", "corr-risk", "producer", "pos-sales",
+					"payload", Map.of("saleId", saleId, "totalCents", 220, "lines", List.of(
+							Map.of("productId", MILK.toString(), "quantity", "2.000", "unitPriceCents", 110, "lineTotalCents", 220))))))).get();
+		}
+		awaitProcessed(eventId);
+
+		TransactionTemplate transaction = new TransactionTemplate(transactionManager);
+		for (int run = 0; run < 2; run++) {
+			for (StockRiskRepository.ProductKey product : detectStockRisk.candidates()) {
+				transaction.execute(status -> detectStockRisk.evaluate(product, "corr-risk-job"));
+			}
+		}
+		List<Map<String, Object>> signals = jdbcTemplate.queryForList(
+				"SELECT envelope::text AS envelope FROM inventory_outbox WHERE event_type = 'StockRiskDetected.v1' ORDER BY occurred_at");
+		assertEquals(2, signals.size(), "one per lot, though the job ran twice");
+		Map<?, ?> riskA = signals.stream().map(row -> parseMap((String) row.get("envelope")))
+				.filter(envelope -> TENANT_A.toString().equals(envelope.get("tenantId"))).findFirst().orElseThrow();
+		Map<?, ?> payloadA = (Map<?, ?>) riskA.get("payload");
+		assertEquals(expiringLot, payloadA.get("lotId"));
+		assertEquals("8.000", payloadA.get("quantityInLot"));
+		// 2 sold in 14 days: 0.143 a day, 0.286 in two days.
+		assertEquals("7.714", payloadA.get("quantityAtRisk"));
+		assertEquals(85, ((Number) payloadA.get("unitCostCents")).intValue());
+		Map<?, ?> riskB = signals.stream().map(row -> parseMap((String) row.get("envelope")))
+				.filter(envelope -> TENANT_B.toString().equals(envelope.get("tenantId"))).findFirst().orElseThrow();
+		assertEquals("4.000", ((Map<?, ?>) riskB.get("payload")).get("quantityAtRisk"));
+
+		while (outboxRelay.publishPending() > 0) {
+			// Drain every pending event, receipts included.
+		}
+		assertEquals(0, jdbcTemplate.queryForObject("SELECT count(*) FROM inventory_outbox WHERE published_at IS NULL", Integer.class));
+		List<ConsumerRecord<String, String>> risks = readTopicUntil("stock.risk-detected.v1", 2);
+		assertTrue(risks.stream().anyMatch(record -> record.key().equals(TENANT_A.toString())
+				&& record.value().contains(expiringLot)));
+		assertTrue(readTopicUntil("stock.received.v1", 1).stream()
+				.anyMatch(record -> record.value().contains((String) receiptA.body().get("receiptId"))));
+	}
+
+	@Test
+	@Order(10)
 	@ExtendWith(OutputCaptureExtension.class)
 	void serviceDoesNotLogBearerTokensOrClientSecret(CapturedOutput output) {
 		request(HttpMethod.GET, BALANCES, ownerAToken, null, Map.of());
@@ -484,7 +563,7 @@ class InventoryIntegrationTests {
 	}
 
 	@Test
-	@Order(10)
+	@Order(11)
 	void readinessRequiresDatabaseAndLivenessRemainsHealthy() {
 		assertEquals(HttpStatus.OK,
 				request(HttpMethod.GET, "/actuator/health/readiness", null, null, Map.of()).status());
@@ -831,6 +910,25 @@ class InventoryIntegrationTests {
 			}
 		}
 		assertEquals(expected, records.size(), "records on " + topic);
+		return records;
+	}
+
+	/** Reads a topic from the start until at least the given number of records arrived. */
+	private static List<ConsumerRecord<String, String>> readTopicUntil(String topic, int atLeast) {
+		List<ConsumerRecord<String, String>> records = new ArrayList<>();
+		try (KafkaConsumer<String, String> consumer = new KafkaConsumer<>(Map.of(
+				ConsumerConfig.BOOTSTRAP_SERVERS_CONFIG, KAFKA.getBootstrapServers(),
+				ConsumerConfig.GROUP_ID_CONFIG, "inventory-it-" + UUID.randomUUID(),
+				ConsumerConfig.AUTO_OFFSET_RESET_CONFIG, "earliest",
+				ConsumerConfig.KEY_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class,
+				ConsumerConfig.VALUE_DESERIALIZER_CLASS_CONFIG, StringDeserializer.class))) {
+			consumer.subscribe(List.of(topic));
+			long deadline = System.currentTimeMillis() + 30_000;
+			while (records.size() < atLeast && System.currentTimeMillis() < deadline) {
+				consumer.poll(java.time.Duration.ofMillis(500)).forEach(records::add);
+			}
+		}
+		assertTrue(records.size() >= atLeast, "records on " + topic + ": " + records.size());
 		return records;
 	}
 

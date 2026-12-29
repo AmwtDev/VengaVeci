@@ -39,8 +39,34 @@ grants it, so CASHIER is denied there for now.
 ## Events
 
 Each receipt writes one `StockReceived.v1` envelope (Event Catalog format) to
-`inventory_outbox` in the same transaction (ADR-005). Publishing that outbox is
-not built yet; the rows stay with `published_at` empty.
+`inventory_outbox` in the same transaction (ADR-005). A relay (AM-74) publishes
+the outbox every second, oldest first, to `stock.received.v1` and
+`stock.risk-detected.v1`, keyed by tenant, and marks each row published once
+Kafka acknowledges it. Delivery is at least once; consumers deduplicate by
+`eventId`. Rows are locked with `FOR UPDATE SKIP LOCKED`, so replicas never
+publish the same row twice in one run.
+
+### Spoilage risk (AM-74, RF-11)
+
+Every 30 minutes a job looks for lots expiring within 3 days
+(`INVENTORY_RISK_HORIZON_DAYS`) of products with stock, in every tenant, and
+applies `SpoilageRiskPolicy`:
+
+1. **Stock by lot.** The shop sells the first-expiring stock first, so the
+   balance sits in the lots that expire last; lots with no expiry count as last.
+   Expired lots are left out (that stock is waste, not a promotion).
+2. **Turnover.** Average daily sales over the last 14 days
+   (`INVENTORY_RISK_LOOKBACK_DAYS`), counted from the start of the store day in
+   America/Guayaquil.
+3. **Shelf life.** Expected sales until expiry are that average times the days
+   left, today included; they empty the earliest lots first.
+
+What a lot still holds after those sales is the quantity at risk. Each lot at
+risk gets one `StockRiskDetected.v1` per store day (table `stock_risk_signal`),
+written with its outbox row in one transaction, with `productId`, `lotId`,
+`expiresOn`, `daysToExpiry`, `quantityInLot`, `quantityAtRisk`,
+`averageDailySales`, `unitCostCents` and `detectedOn`. Promotion Rules consumes
+it (Flow B). `INVENTORY_RISK_ENABLED=false` turns the job off.
 
 The service consumes `SaleRecorded.v1` from the Kafka topic `sale.recorded.v1`
 (consumer group `inventory-kardex`, AM-55). For each sale it inserts one `SALE`
