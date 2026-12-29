@@ -1,4 +1,4 @@
-# VengaVeci Web (AM-16)
+# VengaVeci Web (AM-16, AM-72)
 
 React + TypeScript + Vite frontend with a Node BFF. The BFF serves the built frontend in a container and proxies the Identity and Stores APIs. Authentication uses Keycloak Authorization Code + PKCE. OAuth tokens stay server-side; the browser receives only an `HttpOnly; SameSite=Strict` session cookie (`Secure` is enabled in production). The Spring APIs keep validating the access token, role, audience, and tenant.
 
@@ -49,12 +49,64 @@ If the script reports `Invalid user credentials`, the Keycloak admin password sa
 
 The business signup page currently creates only a **browser-local demo request** after Keycloak creates the account. Identity has no public business-application / approval endpoint yet. A real tenant and `OWNER` membership are created only by the protected `ADMIN_SAAS` endpoints; therefore the owner-registration flow is not ready for QA deployment. A customer account can register and log in now, while the existing local OWNER test account is needed to exercise real Identity and Stores calls.
 
+## Screens (AM-72)
+
+Shop owners and cashiers work on the real services through the BFF. Each page shows skeleton placeholders on its first load, then an empty state, an error with a retry, or the data.
+
+| Path | Who | What it uses |
+| --- | --- | --- |
+| `/` | OWNER | Dashboard: today's sales, this month's expenses, products running low, latest sales |
+| `/caja` | OWNER, CASHIER | Cash register: published products with stock, note of sale, cash received and change, stock check before charging, `Idempotency-Key` per attempt, price refresh on `PRICE_MISMATCH` |
+| `/ventas` | OWNER, CASHIER | Sales history with line details, paged by cursor |
+| `/catalogo` | OWNER | Products from templates or from scratch, price and unit edits, publish and withdraw |
+| `/bodega` | OWNER, CASHIER | Stock on hand joined with the catalog; the owner records receipts and reads each product's stock ledger |
+| `/mermas` | OWNER, CASHIER | Waste records and evidence photos (presigned upload, confirmation, 5-minute download links) |
+| `/gastos` | OWNER | Expenses by date range with totals by category |
+| `/mi-tienda` | OWNER | Identity membership and the Stores profile (the AM-16 slice) |
+
+Customers and the platform admin still see clearly labelled demo views on the front page; they call no protected operation.
+
+### Code layout
+
+Following *01 Style Guide and Engineering Principles* (MVVM, feature folders):
+
+```text
+src/
+  app/                  routing, session, navigation by role, app shell
+  shared/
+    api/                one fetch client: correlation id, Idempotency-Key, DEC-37 errors in Spanish
+    lib/                money in integer cents, quantities in thousandths, dates in America/Guayaquil
+    theme/              colour tokens and the WCAG contrast check
+    ui/                 skeletons, states, modal, toasts, icons
+    view-model/         useAsync (keeps the last data while reloading)
+  features/<feature>/
+    models/             contract types and pure rules
+    repository/         calls to one service's API
+    use-cases/          pure business steps (the cash register's note of sale)
+    view-model/         React hooks that hold page state
+    ui/                 pages and components
+```
+
+### Look and feel
+
+The design is a neighbourhood shop in Ecuador: a striped awning at the top of the navigation, price tags like the ones on a shop shelf, a paper note of sale with a torn edge, and words people use at the counter (*caja*, *percha*, *bodega*, *mermas*, *vuelto*). Prices are US dollars formatted for `es-EC`; days and times use `America/Guayaquil`.
+
+Colours live only in `src/shared/theme/tokens.ts`. `main.tsx` turns them into CSS custom properties, and `styles.css` uses `var(--token)` only. `contrast.test.ts` checks every text-and-background pair the screens use against WCAG 2.2 AA (4.5:1 for text, 3:1 for borders and focus rings), so a palette change that hurts legibility fails CI. Focus rings are visible, the layout works from 320 px, and animations stop for people who prefer reduced motion.
+
+### Tests
+
+```powershell
+npm run test --workspace apps/web
+```
+
+compiles the plain TypeScript modules (no JSX) to `.test-build/` and runs them with Node's built-in test runner: money and quantity parsing, the note-of-sale rules, navigation by role, photo limits, store-zone dates, and colour contrast. The only new dependency is `@types/node` for the test types.
+
 ## Account and role behavior
 
 - Keycloak owns password capture, login, and self-registration. The web form never handles passwords.
 - Public self-registration does not assign privileged roles. An account without `OWNER`, `CASHIER`, or `ADMIN_SAAS` sees the customer storefront mock.
 - Owner registration creates an authenticated account and a local demo business application. It does not create a tenant or grant `OWNER`; Identity must create the tenant membership before Store APIs allow management.
-- Employee invitations, product/catalog, POS sales, offers, IA suggestions, and the superadmin approval screen are explicitly mock views. The mock role selector does not alter the token or grant API access.
+- Employee invitations, offers, AI suggestions, the customer storefront, and the superadmin approval screen are still demo views. The demo picker does not alter the token or grant API access.
 - The real owner view reads `/api/v1/auth/me` through Identity and can create, read, update, and activate the tenant's store through Stores.
 
 The login flow and store form are the AM-16 vertical slice. Broader role-specific mobile and desktop access is planned separately; the web mock screens are for an early product walkthrough, not implemented business services.
@@ -81,5 +133,8 @@ See [`automation/n8n/README.md`](../../automation/n8n/README.md) to start n8n an
 | `SALES_SERVICE_URL` | `http://127.0.0.1:8085` | POS Sales base URL, proxied under `/api/sales/` |
 | `WASTE_SERVICE_URL` | `http://127.0.0.1:8086` | Expenses and Waste base URL, proxied under `/api/waste/` (for example `/api/waste/api/v1/expenses`) |
 | `N8N_EVENTS_WEBHOOK_URL` | empty | Optional local n8n webhook |
+| `EVIDENCE_BUCKET_ORIGIN` | empty | Origin of the evidence bucket's presigned URLs (for example `http://127.0.0.1:9090` locally, the S3 bucket's origin in QA). The BFF adds it to the CSP `img-src` and `connect-src` so the browser can upload and show waste photos. Vite's dev server sets no CSP. |
+
+The BFF forwards `Idempotency-Key` and `X-Correlation-Id` to the services and passes back `Idempotent-Replayed`.
 
 The local Compose profile gives the two services separate PostgreSQL volumes and preserves the existing local database volumes. The BFF proxy is local development wiring, not the production API gateway.
