@@ -104,6 +104,10 @@ Integration tests need Docker: PostgreSQL 16, Kafka 3.8 and Keycloak 24.0.5 with
 read-only realm export at `../../infra/keycloak/realm-export.json`.
 
 Flyway owns the schema: `V1` the tables and outbox, `V2` the service-user
-grants. Keep applied migrations immutable. Security and error-response classes
+grants, `V3` the read-only schema history. Keep applied migrations immutable.
+Outside Production the service applies pending migrations at startup with the
+migration user. With the `production` profile it only validates the schema, with
+its own user, and refuses to start if a migration is missing, altered, or newer
+than the code: the release pipeline must migrate first. Security and error-response classes
 are copied from the other services; extracting them to a shared module is
 tracked as technical debt (OPEN-19).
