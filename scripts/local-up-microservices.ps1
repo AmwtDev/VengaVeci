@@ -116,7 +116,7 @@ if ([string]::IsNullOrWhiteSpace($clientSecret.value)) {
 $previousSecret = [Environment]::GetEnvironmentVariable('IDENTITY_CLIENT_SECRET', 'Process')
 try {
     $env:IDENTITY_CLIENT_SECRET = $clientSecret.value
-    & docker compose -f $composeFile --env-file $envFile --profile microservices up -d --build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste
+    & docker compose -f $composeFile --env-file $envFile --profile microservices up -d --build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste promotion-rules
     if ($LASTEXITCODE -ne 0) {
         throw 'Docker Compose failed to build or start the local microservices.'
     }
@@ -134,13 +134,15 @@ $catalogPort = if ([string]::IsNullOrWhiteSpace($values['CATALOG_SERVICE_PORT'])
 $inventoryPort = if ([string]::IsNullOrWhiteSpace($values['INVENTORY_SERVICE_PORT'])) { '8084' } else { $values['INVENTORY_SERVICE_PORT'] }
 $salesPort = if ([string]::IsNullOrWhiteSpace($values['SALES_SERVICE_PORT'])) { '8085' } else { $values['SALES_SERVICE_PORT'] }
 $wastePort = if ([string]::IsNullOrWhiteSpace($values['WASTE_SERVICE_PORT'])) { '8086' } else { $values['WASTE_SERVICE_PORT'] }
+$promotionsPort = if ([string]::IsNullOrWhiteSpace($values['PROMOTIONS_SERVICE_PORT'])) { '8087' } else { $values['PROMOTIONS_SERVICE_PORT'] }
 foreach ($service in @(
     @{ Name = 'identity-tenant'; Port = $identityPort },
     @{ Name = 'store-config'; Port = $storesPort },
     @{ Name = 'visual-catalog'; Port = $catalogPort },
     @{ Name = 'inventory-kardex'; Port = $inventoryPort },
     @{ Name = 'pos-sales'; Port = $salesPort },
-    @{ Name = 'expenses-waste'; Port = $wastePort }
+    @{ Name = 'expenses-waste'; Port = $wastePort },
+    @{ Name = 'promotion-rules'; Port = $promotionsPort }
 )) {
     $healthDeadline = (Get-Date).AddMinutes(2)
     $serviceReady = $false

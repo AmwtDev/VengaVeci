@@ -1,0 +1,73 @@
+server:
+  port: 8087
+
+spring:
+  application:
+    name: promotion-rules
+  cloud:
+    config:
+      enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        isolation.level: read_committed
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 5000
+    listener:
+      ack-mode: record
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+promotions:
+  dynamodb:
+    # Terraform creates the table in QA and Production.
+    table: ${PROMOTIONS_TABLE_NAME:promotion-rules}
+    region: ${AWS_REGION:us-east-1}
+    endpoint: ${DYNAMODB_ENDPOINT:}
+    create-table: ${PROMOTIONS_CREATE_TABLE:false}
+  pricing:
+    # BR-02 minimum margin as a share of cost; pending the product owner's figure.
+    minimum-margin-rate: ${PROMOTIONS_MINIMUM_MARGIN_RATE:0.10}
+  events:
+    enabled: ${PROMOTIONS_EVENTS_ENABLED:true}
+    group-id: promotion-rules
+    stock-risk-topic: ${STOCK_RISK_TOPIC:stock.risk-detected.v1}
+  outbox:
+    relay:
+      enabled: ${PROMOTIONS_OUTBOX_RELAY_ENABLED:true}
+      interval: ${PROMOTIONS_OUTBOX_RELAY_INTERVAL:1s}
+      topic:
+        promotion-approved: ${PROMOTION_APPROVED_TOPIC:promotion.approved.v1}
+        promotion-published: ${PROMOTION_PUBLISHED_TOPIC:promotion.published.v1}
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_SERVER_URL}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,dynamodb
