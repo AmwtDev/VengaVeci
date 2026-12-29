@@ -1,0 +1,7 @@
+spring:
+  flyway:
+    # The service validates with its own user; migration credentials belong to the release pipeline.
+    user: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+    # Flyway ignores migrations newer than the code by default. Production must not.
+    ignore-migration-patterns: ""
