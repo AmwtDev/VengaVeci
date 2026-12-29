@@ -23,7 +23,7 @@ Multi-tenant SaaS for neighborhood stores in Quito, Ecuador.
 ## Configuration
 
 The Java services (Identity and Tenants, Stores and Configuration, Visual
-Catalog, Inventory and Stock Ledger, Expenses and Waste, and Storefront and Orders) read database settings from `DB_URL`, `DB_USERNAME`, and
+Catalog, Inventory and Stock Ledger, Expenses and Waste, Storefront and Orders, and Analytics and Audit) read database settings from `DB_URL`, `DB_USERNAME`, and
 `DB_PASSWORD` environment variables. POS Sales and Promotion Rules use DynamoDB instead; see
 `services/pos-sales/README.md` and `services/promotion-rules/README.md`. `EUREKA_SERVER_URL` can override the
 service-registry endpoint. Config Server is not part of the QA runtime yet;

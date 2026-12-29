@@ -42,6 +42,8 @@ foreach ($name in @(
     'WASTE_DB_PASSWORD',
     'STOREFRONT_DB_USER',
     'STOREFRONT_DB_PASSWORD',
+    'ANALYTICS_DB_USER',
+    'ANALYTICS_DB_PASSWORD',
     'KEYCLOAK_ISSUER_URI'
 )) {
     if ([string]::IsNullOrWhiteSpace($values[$name]) -or $values[$name] -eq 'CHANGE_ME') {
@@ -154,3 +156,4 @@ Write-Output 'pos-sales:       http://127.0.0.1:8085'
 Write-Output 'expenses-waste:  http://127.0.0.1:8086'
 Write-Output 'promotion-rules: http://127.0.0.1:8087'
 Write-Output 'storefront-orders: http://127.0.0.1:8088'
+Write-Output 'analytics-audit: http://127.0.0.1:8089'

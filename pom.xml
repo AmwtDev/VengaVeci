@@ -93,5 +93,6 @@
         <module>services/expenses-waste</module>
         <module>services/promotion-rules</module>
         <module>services/storefront-orders</module>
+        <module>services/analytics-audit</module>
     </modules>
 </project>

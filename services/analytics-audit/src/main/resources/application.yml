@@ -1,0 +1,76 @@
+server:
+  port: 8089
+
+spring:
+  application:
+    name: analytics-audit
+  cloud:
+    config:
+      enabled: false
+  datasource:
+    # Aurora PostgreSQL in QA and Production (Sprint 4, S4-05); a local container otherwise.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  flyway:
+    locations: classpath:db/migration
+    user: ${DB_MIGRATION_USERNAME:${DB_USERNAME}}
+    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD}}
+    placeholders:
+      service_db_user: ${DB_USERNAME}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        isolation.level: read_committed
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 5000
+    listener:
+      ack-mode: record
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+analytics:
+  events:
+    enabled: ${ANALYTICS_EVENTS_ENABLED:true}
+    group-id: analytics-audit
+    # Every domain topic of the 03 Event Catalog that the services publish today.
+    topics: ${ANALYTICS_EVENT_TOPICS:sale.recorded.v1,stock.received.v1,stock.adjusted.v1,stock.risk-detected.v1,waste.recorded.v1,promotion.approved.v1,promotion.published.v1,order.created.v1,order.status-changed.v1,order.picked-up.v1}
+  archive:
+    # Private raw-events bucket for Athena; Terraform creates it in QA (AM-84).
+    bucket: ${ANALYTICS_RAW_EVENTS_BUCKET:vengaveci-raw-events}
+    region: ${AWS_REGION:us-east-1}
+    # Set only for S3Mock.
+    endpoint: ${S3_ENDPOINT:}
+    create-bucket: ${ANALYTICS_RAW_EVENTS_CREATE_BUCKET:false}
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_SERVER_URL}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db
