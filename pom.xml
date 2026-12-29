@@ -92,5 +92,6 @@
         <module>services/pos-sales</module>
         <module>services/expenses-waste</module>
         <module>services/promotion-rules</module>
+        <module>services/storefront-orders</module>
     </modules>
 </project>

@@ -133,6 +133,7 @@ See [`automation/n8n/README.md`](../../automation/n8n/README.md) to start n8n an
 | `SALES_SERVICE_URL` | `http://127.0.0.1:8085` | POS Sales base URL, proxied under `/api/sales/` |
 | `WASTE_SERVICE_URL` | `http://127.0.0.1:8086` | Expenses and Waste base URL, proxied under `/api/waste/` (for example `/api/waste/api/v1/expenses`) |
 | `PROMOTIONS_SERVICE_URL` | `http://127.0.0.1:8087` | Promotion Rules base URL, proxied under `/api/promotions/` (for example `/api/promotions/api/v1/promotions`) |
+| `STOREFRONT_SERVICE_URL` | `http://127.0.0.1:8088` | Storefront and Orders base URL, proxied under `/api/storefront/` (for example `/api/storefront/api/v1/orders`) |
 | `N8N_EVENTS_WEBHOOK_URL` | empty | Optional local n8n webhook |
 | `EVIDENCE_BUCKET_ORIGIN` | empty | Origin of the evidence bucket's presigned URLs (for example `http://127.0.0.1:9090` locally, the S3 bucket's origin in QA). The BFF adds it to the CSP `img-src` and `connect-src` so the browser can upload and show waste photos. Vite's dev server sets no CSP. |
 

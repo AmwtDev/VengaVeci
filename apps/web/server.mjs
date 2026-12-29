@@ -28,6 +28,7 @@ const services = {
   '/api/sales/': process.env.SALES_SERVICE_URL || 'http://127.0.0.1:8085',
   '/api/waste/': process.env.WASTE_SERVICE_URL || 'http://127.0.0.1:8086',
   '/api/promotions/': process.env.PROMOTIONS_SERVICE_URL || 'http://127.0.0.1:8087',
+  '/api/storefront/': process.env.STOREFRONT_SERVICE_URL || 'http://127.0.0.1:8088',
 };
 
 function safeOrigin(value) {

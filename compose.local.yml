@@ -296,6 +296,40 @@ services:
       retries: 6
     restart: unless-stopped
 
+  storefront-orders:
+    profiles: ["microservices"]
+    image: vengaveci/storefront-orders:local
+    build:
+      context: .
+      dockerfile: services/storefront-orders/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      DB_URL: jdbc:postgresql://storefront-microservice-db:5432/storefront
+      DB_USERNAME: ${STOREFRONT_DB_USER:?Set STOREFRONT_DB_USER in .env.local}
+      DB_PASSWORD: ${STOREFRONT_DB_PASSWORD:?Set STOREFRONT_DB_PASSWORD in .env.local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${STOREFRONT_SERVICE_PORT:-8088}:8088"
+    depends_on:
+      kafka:
+        condition: service_started
+      storefront-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8088/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
   identity-microservice-db:
     profiles: ["microservices"]
     image: postgres:16.6-alpine
@@ -365,6 +399,21 @@ services:
       POSTGRES_PASSWORD: ${WASTE_DB_PASSWORD:?Set WASTE_DB_PASSWORD in .env.local}
     volumes:
       - waste-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  storefront-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: storefront
+      POSTGRES_USER: ${STOREFRONT_DB_USER:?Set STOREFRONT_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${STOREFRONT_DB_PASSWORD:?Set STOREFRONT_DB_PASSWORD in .env.local}
+    volumes:
+      - storefront-microservice-db-data:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
       interval: 5s
@@ -452,4 +501,5 @@ volumes:
   catalog-microservice-db-data:
   inventory-microservice-db-data:
   waste-microservice-db-data:
+  storefront-microservice-db-data:
   n8n-data:

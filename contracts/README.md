@@ -10,6 +10,7 @@ These OpenAPI 3.0.3 files are the contract source of truth for Sprint 1 Identity
 - `openapi/inventory-kardex.yaml` — 3 Inventory and Stock Ledger operations (Sprint 3, AM-49 and AM-50). `POST /api/v1/inventory/receipts` and `GET /api/v1/inventory/kardex` are in the API specification; `GET /api/v1/inventory/balances` is proposed and needs product owner approval. `services/inventory-kardex` checks its code against this file in `InventoryApiContractTests`.
 - `openapi/pos-sales.yaml` — 4 POS Sales operations (Sprint 3, AM-52, AM-53 and AM-51). `POST /api/v1/sales` is in the API specification; `POST /api/v1/sales/availability` was approved by the product owner on 2026-12-28; `GET /api/v1/sales` and `GET /api/v1/sales/{saleId}` are proposed and need product owner approval. `services/pos-sales` checks its code against this file in `SalesApiContractTests`.
 - `openapi/expenses-waste.yaml` — 9 Expenses and Waste operations (Sprint 4, AM-65, AM-66 and AM-68). None is in the API specification yet; all are proposed and need product owner approval. `services/expenses-waste` checks its code against this file in `WasteApiContractTests`.
+- `openapi/storefront-orders.yaml` — 5 Storefront and Orders operations (Sprint 7, AM-77): the public list of a store's rescue baskets, and place, read, list, and move pickup orders. API 3.3 lists `POST /orders`; the other routes are proposed and need product owner approval. `services/storefront-orders` checks its code against this file in `StorefrontApiContractTests`.
 - `openapi/promotion-rules.yaml` — 5 Promotion Rules operations (Sprint 5, AM-75): list and read rescue promotions, approve, reject, and publish. None is in the API specification yet; all are proposed and need product owner approval. `services/promotion-rules` checks its code against this file in `PromotionsApiContractTests`.
 - `proto/vengaveci/inventory/v1/stock_availability.proto` — gRPC `StockAvailability` service that Inventory serves and POS Sales calls (Sprint 3, AM-51). Both services generate their Java code from this file at build time with `protobuf-maven-plugin`, so the file is the single source of truth; a field is never renumbered or reused.
 - `.spectral.yaml` — Spectral ruleset, extending the OpenAPI rules.
@@ -49,6 +50,7 @@ npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml
 npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/pos-sales.yaml
 npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/expenses-waste.yaml
 npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/promotion-rules.yaml
+npx --yes @stoplight/spectral-cli@6.15.0 lint --ruleset contracts/.spectral.yaml contracts/openapi/storefront-orders.yaml
 python automation/validate_openapi_contracts.py
 python -m unittest automation.test_validate_openapi_contracts
 ```

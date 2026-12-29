@@ -1,0 +1,28 @@
+server:
+  port: 8088
+
+spring:
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9094}
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5438/storefront}
+    username: ${DB_USERNAME:${STOREFRONT_DB_USER}}
+    password: ${DB_PASSWORD:${STOREFRONT_DB_PASSWORD}}
+
+eureka:
+  client:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
