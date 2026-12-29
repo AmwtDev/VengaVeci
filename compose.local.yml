@@ -263,6 +263,39 @@ services:
       retries: 6
     restart: unless-stopped
 
+  promotion-rules:
+    profiles: ["microservices"]
+    image: vengaveci/promotion-rules:local
+    build:
+      context: .
+      dockerfile: services/promotion-rules/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      DYNAMODB_ENDPOINT: http://promotion-rules-dynamodb:8000
+      PROMOTIONS_CREATE_TABLE: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${PROMOTIONS_SERVICE_PORT:-8087}:8087"
+    depends_on:
+      kafka:
+        condition: service_started
+      promotion-rules-dynamodb:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8087/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
   identity-microservice-db:
     profiles: ["microservices"]
     image: postgres:16.6-alpine
@@ -340,6 +373,12 @@ services:
 
   # DynamoDB Local keeps sales in memory: they are lost when the container stops.
   pos-sales-dynamodb:
+    profiles: ["microservices"]
+    image: amazon/dynamodb-local:2.5.4
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+
+  # DynamoDB Local keeps promotions in memory: they are lost when the container stops.
+  promotion-rules-dynamodb:
     profiles: ["microservices"]
     image: amazon/dynamodb-local:2.5.4
     command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]

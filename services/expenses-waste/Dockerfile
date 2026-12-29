@@ -8,6 +8,7 @@ COPY services/visual-catalog/pom.xml ./services/visual-catalog/pom.xml
 COPY services/inventory-kardex/pom.xml ./services/inventory-kardex/pom.xml
 COPY services/pos-sales/pom.xml ./services/pos-sales/pom.xml
 COPY services/expenses-waste/pom.xml ./services/expenses-waste/pom.xml
+COPY services/promotion-rules/pom.xml ./services/promotion-rules/pom.xml
 COPY services/expenses-waste/src ./services/expenses-waste/src
 RUN mvn -B -ntp -pl services/expenses-waste -am -DskipTests package
 

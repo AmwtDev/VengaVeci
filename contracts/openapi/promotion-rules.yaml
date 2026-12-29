@@ -1,0 +1,429 @@
+openapi: 3.0.3
+info:
+  title: VengaVeci Promotion Rules API
+  version: 0.1.0
+  description: Sprint 5 rescue promotions (AM-75; 05 Dynamic Flows, Flow B; RF-11, RF-12, RF-15; BR-01 to BR-03).
+    Promotion Rules turns StockRiskDetected.v1 from Inventory into a PROPOSED rescue basket. Only the OWNER of the
+    tenant reviews, approves, rejects, and publishes; nothing is published without approval. These routes are
+    proposed and need product owner approval. Errors use the shared DEC-37 format. The tenant always comes from the
+    verified tenant_id claim; a tenantId in a request is ignored, and another tenant's promotion reads as not found.
+servers:
+- url: /
+tags:
+- name: Promotion Rules
+paths:
+  /api/v1/promotions:
+    get:
+      tags:
+      - Promotion Rules
+      operationId: listPromotions
+      summary: List rescue promotions
+      description: The tenant's newest 100 promotions, newest first, optionally filtered by status. A PROPOSED or
+        APPROVED promotion whose validity has ended reads as EXPIRED. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - name: status
+        in: query
+        required: false
+        description: Only promotions in this status at the time of the read.
+        schema:
+          $ref: '#/components/schemas/PromotionStatus'
+      responses:
+        '200':
+          description: The promotions.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PromotionList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/promotions/{promotionId}:
+    get:
+      tags:
+      - Promotion Rules
+      operationId: getPromotion
+      summary: Read a rescue promotion
+      description: One promotion of the caller's tenant. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/PromotionId'
+      responses:
+        '200':
+          $ref: '#/components/responses/PromotionResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/promotions/{promotionId}/approval:
+    post:
+      tags:
+      - Promotion Rules
+      operationId: approvePromotion
+      summary: Approve a proposed promotion
+      description: 'Approves a PROPOSED promotion for a store. Without priceCents the suggested price is used.
+        BR-02: a price below minimumPriceCents (cost plus the minimum margin) needs clearanceReason, or the answer
+        is 422 BELOW_MINIMUM_PRICE. The new state and PromotionApproved.v1 in the outbox are written in one
+        transaction. An expired promotion answers 409 PROMOTION_EXPIRED, any other state 409
+        INVALID_PROMOTION_STATE, and a concurrent change 409 CONCURRENT_UPDATE. OWNER only.'
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/PromotionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequest'
+            examples:
+              approval:
+                value:
+                  storeId: 2b8e4f61-0c3d-4a97-b512-8d6f0e1a2c3b
+                  priceCents: 800
+                  title: Leche de rescate
+      responses:
+        '200':
+          $ref: '#/components/responses/PromotionResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/BelowMinimumPrice'
+  /api/v1/promotions/{promotionId}/rejection:
+    post:
+      tags:
+      - Promotion Rules
+      operationId: rejectPromotion
+      summary: Reject a proposed promotion
+      description: A PROPOSED promotion becomes REJECTED with the owner's reason. No event is emitted, and the lot
+        gets no new proposal. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/PromotionId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RejectionRequest'
+      responses:
+        '200':
+          $ref: '#/components/responses/PromotionResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/promotions/{promotionId}/publication:
+    post:
+      tags:
+      - Promotion Rules
+      operationId: publishPromotion
+      summary: Publish an approved promotion
+      description: An APPROVED promotion still within its validity becomes PUBLISHED, and PromotionPublished.v1
+        goes to the outbox in the same transaction (BR-01, BR-03). OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/PromotionId'
+      responses:
+        '200':
+          $ref: '#/components/responses/PromotionResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Correlation identifier. The API gateway generates one when this header is absent.
+      schema:
+        type: string
+      example: corr-91da52f1
+    PromotionId:
+      name: promotionId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: 0194f6a2-3c1e-7b4d-9a2f-6e8d1c0b5a47
+  responses:
+    PromotionResult:
+      description: The promotion as it stands after the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Promotion'
+    ValidationError:
+      description: The request does not match its schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationError:
+              value:
+                code: VALIDATION_ERROR
+                message: The request does not match its schema.
+                details:
+                - storeId
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-29T12:00:00Z'
+    Unauthorized:
+      description: The token is missing, invalid, expired, or has the wrong audience.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The caller's role or tenant does not allow the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The promotion does not exist in the caller's tenant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: The promotion is expired (PROMOTION_EXPIRED), in another state (INVALID_PROMOTION_STATE), or was
+        changed by another request (CONCURRENT_UPDATE).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            invalidState:
+              value:
+                code: INVALID_PROMOTION_STATE
+                message: The promotion is not in a state that allows this operation.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-29T12:00:00Z'
+    BelowMinimumPrice:
+      description: The price is below cost plus the minimum margin and no clearance reason was given (BR-02).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            belowMinimum:
+              value:
+                code: BELOW_MINIMUM_PRICE
+                message: The price is below cost plus the minimum margin. Raise it or give a clearance reason.
+                details:
+                - priceCents
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-29T12:00:00Z'
+  schemas:
+    Identifier:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+    Cents:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Amount in integer cents (USD).
+    PromotionStatus:
+      type: string
+      enum:
+      - PROPOSED
+      - APPROVED
+      - PUBLISHED
+      - REJECTED
+      - EXPIRED
+    ApprovalRequest:
+      type: object
+      required:
+      - storeId
+      properties:
+        storeId:
+          $ref: '#/components/schemas/Identifier'
+        priceCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 100000000
+          description: The basket price. Without it, suggestedPriceCents is used.
+        title:
+          type: string
+          maxLength: 80
+          description: Shown to customers. Without it, the title stays "Canasta de rescate".
+        clearanceReason:
+          type: string
+          maxLength: 200
+          description: Required when priceCents is below minimumPriceCents (BR-02 clearance).
+    RejectionRequest:
+      type: object
+      required:
+      - reason
+      properties:
+        reason:
+          type: string
+          minLength: 1
+          maxLength: 200
+    Promotion:
+      type: object
+      required:
+      - promotionId
+      - tenantId
+      - status
+      - lotId
+      - productId
+      - expiresOn
+      - quantity
+      - unitCostCents
+      - costCents
+      - minimumMarginCents
+      - minimumPriceCents
+      - suggestedPriceCents
+      - validFrom
+      - validUntil
+      - proposedAt
+      - storeId
+      - title
+      - priceCents
+      - clearanceReason
+      - approvedAt
+      - rejectionReason
+      - rejectedAt
+      - publishedAt
+      properties:
+        promotionId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          $ref: '#/components/schemas/PromotionStatus'
+        lotId:
+          $ref: '#/components/schemas/Identifier'
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        expiresOn:
+          type: string
+          format: date
+        quantity:
+          type: number
+          multipleOf: 0.001
+          description: Quantity at risk in the lot (units, kilograms, liters).
+        unitCostCents:
+          $ref: '#/components/schemas/Cents'
+        costCents:
+          $ref: '#/components/schemas/Cents'
+        minimumMarginCents:
+          $ref: '#/components/schemas/Cents'
+        minimumPriceCents:
+          $ref: '#/components/schemas/Cents'
+        suggestedPriceCents:
+          $ref: '#/components/schemas/Cents'
+        validFrom:
+          $ref: '#/components/schemas/Timestamp'
+        validUntil:
+          $ref: '#/components/schemas/Timestamp'
+        proposedAt:
+          $ref: '#/components/schemas/Timestamp'
+        storeId:
+          type: string
+          format: uuid
+          nullable: true
+        title:
+          type: string
+        priceCents:
+          type: integer
+          format: int64
+          nullable: true
+        clearanceReason:
+          type: string
+          nullable: true
+        approvedAt:
+          type: string
+          format: date-time
+          nullable: true
+        rejectionReason:
+          type: string
+          nullable: true
+        rejectedAt:
+          type: string
+          format: date-time
+          nullable: true
+        publishedAt:
+          type: string
+          format: date-time
+          nullable: true
+    PromotionList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Promotion'
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - details
+      - correlationId
+      - timestamp
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        correlationId:
+          type: string
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'

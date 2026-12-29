@@ -1,0 +1,8 @@
+{
+  "name": "@vengaveci/promotion-rules",
+  "private": true,
+  "scripts": {
+    "build": "mvn -q -f ../../pom.xml -pl services/promotion-rules -am -DskipTests package",
+    "test": "mvn -q -f ../../pom.xml -pl services/promotion-rules -am verify"
+  }
+}

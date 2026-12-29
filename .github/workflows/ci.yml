@@ -93,6 +93,6 @@ jobs:
           IDENTITY_CLIENT_SECRET: ci-only-placeholder
         run: |
           docker compose -f compose.local.yml --profile microservices config --quiet
-          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste
+          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste promotion-rules
           docker build -f services/service-registry/Dockerfile -t vengaveci/service-registry:ci .
           docker build -f apps/web/Dockerfile -t vengaveci/web-bff:ci .
