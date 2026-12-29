@@ -68,8 +68,12 @@ Integration tests need Docker: PostgreSQL 16 and Keycloak 24.0.5 with the
 read-only realm export at `../../infra/keycloak/realm-export.json`.
 
 Flyway owns the schema: `V1` categories and templates (synthetic starter set),
-`V2` products, `V3` the access audit, `V4` the service-user grants. Keep applied
-migrations immutable.
+`V2` products, `V3` the access audit, `V4` the service-user grants, `V5` the
+read-only schema history. Keep applied migrations immutable. Outside Production
+the service applies pending migrations at startup with the migration user. With
+the `production` profile it only validates the schema, with its own user, and
+refuses to start if a migration is missing, altered, or newer than the code: the
+release pipeline must migrate first.
 
 Product media in S3 (`ProductMedia`) and `CatalogAssignment` from the data
 model are not implemented yet. Security and error-response classes are copied
