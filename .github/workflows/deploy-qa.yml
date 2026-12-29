@@ -1,8 +1,14 @@
 name: Deploy QA
 
 on:
+  # Runs when something is merged into QA, or when a tag is pushed:
+  #   deploy-qa-*       deploys what changed since the last successful QA deploy
+  #   deploy-qa-full-*  provisions and deploys everything
+  # A tag deploys the head of the QA branch, wherever the tag points. Example:
+  #   git tag deploy-qa-2026-12-28 origin/QA && git push origin deploy-qa-2026-12-28
   push:
     branches: [QA]
+    tags: ['deploy-qa-*']
   workflow_dispatch:
     inputs:
       full:
@@ -21,7 +27,7 @@ concurrency:
 jobs:
   deploy:
     name: Provision and deploy QA
-    if: github.ref == 'refs/heads/QA'
+    if: github.ref == 'refs/heads/QA' || startsWith(github.ref, 'refs/tags/deploy-qa-')
     runs-on: ubuntu-latest
     environment: qa
     timeout-minutes: 90
@@ -45,6 +51,16 @@ jobs:
         with:
           # Full history, to compare with the last successfully deployed commit.
           fetch-depth: 0
+          # A deploy-qa-* tag deploys the QA branch, not the tagged commit.
+          ref: QA
+
+      - name: Resolve the QA commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa_commit="$(git rev-parse HEAD)"
+          echo "QA_COMMIT=$qa_commit" >> "$GITHUB_ENV"
+          echo "Deploying QA at $qa_commit (triggered by $GITHUB_REF)."
 
       - name: Check AWS Academy credentials
         shell: bash
@@ -121,7 +137,7 @@ jobs:
       - name: Decide what to deploy
         shell: bash
         env:
-          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
+          FORCE_FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || startsWith(github.ref, 'refs/tags/deploy-qa-full-') }}
         run: |
           set -euo pipefail
           # The last successfully deployed commit is kept next to the Terraform state.
@@ -130,7 +146,7 @@ jobs:
           base="$(aws s3 cp "$marker" - 2>/dev/null | tr -d '[:space:]' || true)"
           force_full=false
           [[ "$FORCE_FULL" == 'true' ]] && force_full=true
-          bash scripts/ci/qa-deploy-plan.sh "$base" "$GITHUB_SHA" "$force_full" \
+          bash scripts/ci/qa-deploy-plan.sh "$base" "$QA_COMMIT" "$force_full" \
             >> "$GITHUB_ENV" 2>> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
@@ -199,7 +215,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image_tag="qa-${GITHUB_SHA:0:12}-${GITHUB_RUN_ATTEMPT}"
+          image_tag="qa-${QA_COMMIT:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           echo "IMAGE_TAG=$image_tag" >> "$GITHUB_ENV"
           built="$RUNNER_TEMP/qa-built-images.json"
           echo '{}' > "$built"
@@ -557,8 +573,8 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "$GITHUB_SHA" | aws s3 cp - "$QA_DEPLOY_MARKER"
-          echo "Recorded $GITHUB_SHA as the last successful QA deploy."
+          printf '%s\n' "$QA_COMMIT" | aws s3 cp - "$QA_DEPLOY_MARKER"
+          echo "Recorded $QA_COMMIT as the last successful QA deploy."
 
       - name: Remove temporary database bootstrap credentials
         if: always() && env.EKS_CLUSTER_NAME != '' && env.EKS_KUBECTL_READY == 'true'
