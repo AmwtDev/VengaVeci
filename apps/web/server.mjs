@@ -17,7 +17,7 @@ const secureCookie = process.env.NODE_ENV === 'production';
 const n8nWebhook = process.env.N8N_EVENTS_WEBHOOK_URL || '';
 // Origin of the private evidence bucket (AM-68): browsers upload to and show photos from its presigned URLs.
 const evidenceOrigin = safeOrigin(process.env.EVIDENCE_BUCKET_ORIGIN || '');
-const staticRoot = fileURLToPath(new URL('./dist/', import.meta.url));
+const staticRoot = resolve(fileURLToPath(new URL('./dist/', import.meta.url)));
 const sessions = new Map();
 const pendingLogins = new Map();
 const services = {
