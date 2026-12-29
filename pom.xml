@@ -94,5 +94,6 @@
         <module>services/promotion-rules</module>
         <module>services/storefront-orders</module>
         <module>services/analytics-audit</module>
+        <module>services/ai-assistant</module>
     </modules>
 </project>

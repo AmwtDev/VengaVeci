@@ -25,7 +25,9 @@ Multi-tenant SaaS for neighborhood stores in Quito, Ecuador.
 The Java services (Identity and Tenants, Stores and Configuration, Visual
 Catalog, Inventory and Stock Ledger, Expenses and Waste, Storefront and Orders, and Analytics and Audit) read database settings from `DB_URL`, `DB_USERNAME`, and
 `DB_PASSWORD` environment variables. POS Sales and Promotion Rules use DynamoDB instead; see
-`services/pos-sales/README.md` and `services/promotion-rules/README.md`. `EUREKA_SERVER_URL` can override the
+`services/pos-sales/README.md` and `services/promotion-rules/README.md`. The AI Assistant uses MongoDB and
+RabbitMQ (`MONGODB_URI`, `RABBITMQ_ADDRESSES`, `RABBITMQ_USERNAME`, `RABBITMQ_PASSWORD`); see
+`services/ai-assistant/README.md`. `EUREKA_SERVER_URL` can override the
 service-registry endpoint. Config Server is not part of the QA runtime yet;
 services do not make startup requests to `localhost:8888`. Keep credentials
 outside the repository.

@@ -44,6 +44,10 @@ foreach ($name in @(
     'STOREFRONT_DB_PASSWORD',
     'ANALYTICS_DB_USER',
     'ANALYTICS_DB_PASSWORD',
+    'ASSISTANT_MONGO_USER',
+    'ASSISTANT_MONGO_PASSWORD',
+    'ASSISTANT_RABBITMQ_USER',
+    'ASSISTANT_RABBITMQ_PASSWORD',
     'KEYCLOAK_ISSUER_URI'
 )) {
     if ([string]::IsNullOrWhiteSpace($values[$name]) -or $values[$name] -eq 'CHANGE_ME') {
@@ -157,3 +161,4 @@ Write-Output 'expenses-waste:  http://127.0.0.1:8086'
 Write-Output 'promotion-rules: http://127.0.0.1:8087'
 Write-Output 'storefront-orders: http://127.0.0.1:8088'
 Write-Output 'analytics-audit: http://127.0.0.1:8089'
+Write-Output 'ai-assistant: http://127.0.0.1:8090'

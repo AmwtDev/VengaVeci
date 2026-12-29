@@ -1,0 +1,90 @@
+server:
+  port: 8090
+
+spring:
+  application:
+    name: ai-assistant
+  cloud:
+    config:
+      enabled: false
+  mongodb:
+    # MongoDB per ADR-002 (DEC-24); hosting in QA is decided in AM-89.
+    uri: ${MONGODB_URI}
+  data:
+    mongodb:
+      uri: ${MONGODB_URI}
+  rabbitmq:
+    addresses: ${RABBITMQ_ADDRESSES}
+    username: ${RABBITMQ_USERNAME}
+    password: ${RABBITMQ_PASSWORD}
+    listener:
+      simple:
+        acknowledge-mode: auto
+        # A rejected job goes to its dead-letter queue instead of looping.
+        default-requeue-rejected: false
+        prefetch: 1
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        isolation.level: read_committed
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 5000
+    listener:
+      ack-mode: record
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+assistant:
+  events:
+    enabled: ${ASSISTANT_EVENTS_ENABLED:true}
+    group-id: ai-assistant
+  queues:
+    generate: ${RECOMMENDATION_GENERATE_QUEUE:recommendation.generate}
+    notify: ${OWNER_NOTIFY_QUEUE:owner.notify}
+  worker:
+    enabled: ${ASSISTANT_WORKER_ENABLED:true}
+    attempts: ${ASSISTANT_WORKER_ATTEMPTS:3}
+    backoff: ${ASSISTANT_WORKER_BACKOFF:500ms}
+  pricing:
+    # Same BR-02 rate as Promotion Rules; 10% is a placeholder until the product owner sets it.
+    minimum-margin-rate: ${PROMOTIONS_MINIMUM_MARGIN_RATE:0.10}
+  # Longest validity a recommendation may propose, in hours (store policy).
+  max-valid-hours: ${ASSISTANT_MAX_VALID_HOURS:72}
+  model:
+    timeout: ${ASSISTANT_MODEL_TIMEOUT:10s}
+    circuit-breaker:
+      failure-rate-threshold: 50
+      minimum-calls: 5
+      open-for: ${ASSISTANT_MODEL_OPEN_FOR:60s}
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_SERVER_URL}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,mongo,rabbit

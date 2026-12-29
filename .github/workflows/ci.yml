@@ -97,9 +97,13 @@ jobs:
           STOREFRONT_DB_PASSWORD: ci-only-placeholder
           ANALYTICS_DB_USER: ci_analytics
           ANALYTICS_DB_PASSWORD: ci-only-placeholder
+          ASSISTANT_MONGO_USER: ci_assistant
+          ASSISTANT_MONGO_PASSWORD: ci-only-placeholder
+          ASSISTANT_RABBITMQ_USER: ci_assistant
+          ASSISTANT_RABBITMQ_PASSWORD: ci-only-placeholder
           IDENTITY_CLIENT_SECRET: ci-only-placeholder
         run: |
           docker compose -f compose.local.yml --profile microservices config --quiet
-          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste promotion-rules storefront-orders analytics-audit
+          docker compose -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste promotion-rules storefront-orders analytics-audit ai-assistant
           docker build -f services/service-registry/Dockerfile -t vengaveci/service-registry:ci .
           docker build -f apps/web/Dockerfile -t vengaveci/web-bff:ci .
