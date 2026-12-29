@@ -1,0 +1,33 @@
+server:
+  port: 8089
+
+spring:
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9094}
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5439/analytics}
+    username: ${DB_USERNAME:${ANALYTICS_DB_USER}}
+    password: ${DB_PASSWORD:${ANALYTICS_DB_PASSWORD}}
+
+analytics:
+  archive:
+    endpoint: ${S3_ENDPOINT:http://127.0.0.1:9090}
+    create-bucket: ${ANALYTICS_RAW_EVENTS_CREATE_BUCKET:true}
+
+eureka:
+  client:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
