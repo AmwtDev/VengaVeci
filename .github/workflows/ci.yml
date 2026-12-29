@@ -61,6 +61,9 @@ jobs:
       - name: Install frontend dependencies
         run: npm ci
 
+      - name: Test web frontend logic and colour contrast
+        run: npm run test --workspace apps/web
+
       - name: Build web frontend
         run: npm run build --workspace apps/web
 
