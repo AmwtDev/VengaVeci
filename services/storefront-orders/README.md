@@ -53,7 +53,14 @@ order, or another customer's, reads as 404.
 PostgreSQL with Flyway. `V1` creates the projection, the processed events, the
 orders with their items and status history, and the outbox. `V2` lets the
 service user append items, history, and processed events, update orders, the
-projection, and the outbox, and delete nothing.
+projection, and the outbox, and delete nothing. `V3` makes the schema history
+read-only for the service user.
+
+Outside Production the service applies pending
+migrations at startup with the migration user. With the `production` profile it
+only validates the schema, with its own user, and refuses to start if a
+migration is missing, altered, or newer than the code: the release pipeline must
+migrate first.
 
 ## Running locally
 
