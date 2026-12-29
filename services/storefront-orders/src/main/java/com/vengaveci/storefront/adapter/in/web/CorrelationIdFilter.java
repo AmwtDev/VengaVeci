@@ -14,7 +14,7 @@ import jakarta.servlet.http.HttpServletResponse;
 public class CorrelationIdFilter extends OncePerRequestFilter {
 
 	public static final String CORRELATION_ID_HEADER = "X-Correlation-Id";
-	public static final String CORRELATION_ID_ATTRIBUTE = "expensesWasteCorrelationId";
+	public static final String CORRELATION_ID_ATTRIBUTE = "storefrontCorrelationId";
 
 	@Override
 	protected void doFilterInternal(
