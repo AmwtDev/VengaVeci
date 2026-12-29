@@ -143,5 +143,8 @@ jobs:
           terraform -chdir="$dir" destroy -input=false -auto-approve
           # Forget the last deployed commit, so the next Deploy QA run deploys everything.
           aws s3 rm "s3://$TF_STATE_BUCKET/vengaveci/qa/last-deployed-commit" || true
+          # Their images were deleted with ECR, so Rollback QA must not find these releases.
+          aws s3 rm "s3://$TF_STATE_BUCKET/vengaveci/qa/current-release.json" || true
+          aws s3 rm "s3://$TF_STATE_BUCKET/vengaveci/qa/previous-release.json" || true
           echo "QA destroyed. The state bucket $TF_STATE_BUCKET and the assets bucket were kept."
           echo 'Run Deploy QA to bring QA back, then update the Dynv6 CNAME with the target it prints.'
