@@ -133,3 +133,84 @@ jobs:
           docker run --detach --name web-bff-ci --publish 127.0.0.1:5174:5174 vengaveci/web-bff:ci
           curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:5174/ | grep '<html'
           docker rm --force web-bff-ci
+
+  e2e:
+    name: End-to-end tests (Playwright)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+          cache-dependency-path: package-lock.json
+
+      - name: Install pinned npm
+        run: npm install --global npm@11.6.2
+
+      - name: Install frontend dependencies
+        run: npm ci
+
+      - name: Write throwaway settings for the local stack
+        run: |
+          set -euo pipefail
+          # Every CHANGE_ME gets a random value for this run only; nothing is stored.
+          while IFS= read -r line; do
+            case "$line" in
+              *=CHANGE_ME) printf '%s=e2e%s\n' "${line%%=*}" "$(openssl rand -hex 12)" ;;
+              [A-Z]*=*) printf '%s\n' "$line" ;;
+            esac
+          done < .env.local.example > "$RUNNER_TEMP/e2e.env"
+          sed -i 's#^KEYCLOAK_ISSUER_URI=.*#KEYCLOAK_ISSUER_URI=http://localhost:8080/realms/vengaveci#' "$RUNNER_TEMP/e2e.env"
+          sed -i 's#^KEYCLOAK_ADMIN=.*#KEYCLOAK_ADMIN=e2e-admin#' "$RUNNER_TEMP/e2e.env"
+
+      - name: Start Keycloak and the services the flows use
+        run: |
+          set -euo pipefail
+          services="keycloak identity-tenant store-config visual-catalog inventory-kardex pos-sales"
+          # shellcheck disable=SC2086
+          docker compose --env-file "$RUNNER_TEMP/e2e.env" -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog inventory-kardex pos-sales
+          # shellcheck disable=SC2086
+          docker compose --env-file "$RUNNER_TEMP/e2e.env" -f compose.local.yml --profile microservices up --detach --wait --wait-timeout 420 $services
+          curl --fail --silent --show-error --retry 60 --retry-delay 2 --retry-all-errors \
+            http://localhost:8080/realms/vengaveci/.well-known/openid-configuration > /dev/null
+
+      - name: Start the web BFF
+        run: |
+          set -euo pipefail
+          npm run build --workspace apps/web
+          KEYCLOAK_ISSUER_URI=http://localhost:8080/realms/vengaveci WEB_ORIGIN=http://localhost:5174 \
+            nohup node apps/web/server.mjs > "$RUNNER_TEMP/bff.log" 2>&1 &
+          curl --fail --silent --show-error --retry 20 --retry-delay 1 --retry-all-errors http://localhost:5174/healthz > /dev/null
+
+      - name: Run Playwright in its own image
+        run: |
+          set -euo pipefail
+          set -a
+          # shellcheck disable=SC1091
+          . "$RUNNER_TEMP/e2e.env"
+          set +a
+          docker run --rm --network host --ipc=host \
+            -e CI=1 -e E2E_BASE_URL=http://localhost:5174 -e KEYCLOAK_ADMIN -e KEYCLOAK_ADMIN_PASSWORD \
+            -v "$PWD:/repo" -w /repo/apps/web \
+            mcr.microsoft.com/playwright:v1.63.0-noble npx playwright test
+
+      - name: Keep the report and the logs
+        if: failure()
+        run: |
+          docker compose --env-file "$RUNNER_TEMP/e2e.env" -f compose.local.yml --profile microservices logs --no-color > "$RUNNER_TEMP/compose.log" || true
+          cp "$RUNNER_TEMP/bff.log" "$RUNNER_TEMP/compose.log" apps/web/playwright-report/ 2>/dev/null || true
+
+      - name: Upload the Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report
+          path: |
+            apps/web/playwright-report
+            apps/web/test-results
+          retention-days: 7
