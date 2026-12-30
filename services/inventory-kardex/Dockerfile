@@ -11,6 +11,7 @@ COPY services/expenses-waste/pom.xml ./services/expenses-waste/pom.xml
 COPY services/promotion-rules/pom.xml ./services/promotion-rules/pom.xml
 COPY services/storefront-orders/pom.xml ./services/storefront-orders/pom.xml
 COPY services/analytics-audit/pom.xml ./services/analytics-audit/pom.xml
+COPY services/ai-assistant/pom.xml ./services/ai-assistant/pom.xml
 COPY contracts/proto ./contracts/proto
 COPY services/inventory-kardex/src ./services/inventory-kardex/src
 RUN mvn -B -ntp -pl services/inventory-kardex -am -DskipTests package

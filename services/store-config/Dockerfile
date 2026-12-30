@@ -11,6 +11,7 @@ COPY services/expenses-waste/pom.xml ./services/expenses-waste/pom.xml
 COPY services/promotion-rules/pom.xml ./services/promotion-rules/pom.xml
 COPY services/storefront-orders/pom.xml ./services/storefront-orders/pom.xml
 COPY services/analytics-audit/pom.xml ./services/analytics-audit/pom.xml
+COPY services/ai-assistant/pom.xml ./services/ai-assistant/pom.xml
 COPY services/store-config/src ./services/store-config/src
 RUN mvn -B -ntp -pl services/store-config -am -DskipTests package
 
