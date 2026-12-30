@@ -131,9 +131,15 @@ services:
       DB_URL: jdbc:postgresql://catalog-microservice-db:5432/catalog
       DB_USERNAME: ${CATALOG_DB_USER:?Set CATALOG_DB_USER in .env.local}
       DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env.local}
+      CATALOG_MQTT_ENABLED: "true"
+      MQTT_BROKER_URL: tcp://mosquitto:1883
+      MQTT_USERNAME: catalog
+      MQTT_PASSWORD: ${CATALOG_MQTT_PASSWORD:?Set CATALOG_MQTT_PASSWORD in .env.local}
     ports:
       - "127.0.0.1:${CATALOG_SERVICE_PORT:-8083}:8083"
     depends_on:
+      mosquitto:
+        condition: service_started
       catalog-microservice-db:
         condition: service_healthy
       keycloak:
@@ -546,6 +552,28 @@ services:
       timeout: 5s
       retries: 20
 
+  # Mosquitto carries product changes to the POS terminals (requirement 15: MQTT). The catalog user's password comes
+  # from .env.local and is written to the password file at startup; nothing secret is committed.
+  mosquitto:
+    profiles: ["microservices"]
+    image: eclipse-mosquitto:2.0.20
+    environment:
+      CATALOG_MQTT_PASSWORD: ${CATALOG_MQTT_PASSWORD:?Set CATALOG_MQTT_PASSWORD in .env.local}
+    entrypoint:
+      - sh
+      - -c
+      - >-
+        mosquitto_passwd -b -c /mosquitto/data/passwd catalog "$$CATALOG_MQTT_PASSWORD" &&
+        chown mosquitto:mosquitto /mosquitto/data/passwd && chmod 0700 /mosquitto/data/passwd &&
+        exec mosquitto -c /mosquitto/config/mosquitto.conf
+    ports:
+      - "127.0.0.1:${MOSQUITTO_HOST_PORT:-1883}:1883"
+    volumes:
+      - ./infra/mosquitto/mosquitto.conf:/mosquitto/config/mosquitto.conf:ro
+      - ./infra/mosquitto/acl:/mosquitto/config/acl:ro
+      - mosquitto-data:/mosquitto/data
+    restart: unless-stopped
+
   # DynamoDB Local keeps sales in memory: they are lost when the container stops.
   pos-sales-dynamodb:
     profiles: ["microservices"]
@@ -631,4 +659,5 @@ volumes:
   analytics-microservice-db-data:
   assistant-mongo-data:
   assistant-rabbitmq-data:
+  mosquitto-data:
   n8n-data:

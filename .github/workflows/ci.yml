@@ -120,6 +120,7 @@ jobs:
           ASSISTANT_MONGO_PASSWORD: ci-only-placeholder
           ASSISTANT_RABBITMQ_USER: ci_assistant
           ASSISTANT_RABBITMQ_PASSWORD: ci-only-placeholder
+          CATALOG_MQTT_PASSWORD: ci-only-placeholder
           IDENTITY_CLIENT_SECRET: ci-only-placeholder
         run: |
           docker compose -f compose.local.yml --profile microservices config --quiet

@@ -84,6 +84,13 @@ class CatalogIntegrationTests {
 			.withUsername("visual_catalog")
 			.withPassword("visual_catalog_test_password");
 
+	/** Mosquitto for the POS product changes (requirement 15); anonymous only inside the test. */
+	private static final GenericContainer<?> MOSQUITTO = new GenericContainer<>("eclipse-mosquitto:2.0.20")
+			.withCopyToContainer(
+					org.testcontainers.images.builder.Transferable.of("listener 1883\nallow_anonymous true\n"),
+					"/mosquitto/config/mosquitto.conf")
+			.withExposedPorts(1883);
+
 	private static final GenericContainer<?> KEYCLOAK = new GenericContainer<>(
 			"quay.io/keycloak/keycloak:" + KEYCLOAK_VERSION)
 			.withEnv("KEYCLOAK_ADMIN", ADMIN_USERNAME)
@@ -115,6 +122,9 @@ class CatalogIntegrationTests {
 
 	@AfterAll
 	static void stopContainers() {
+		if (MOSQUITTO.isRunning()) {
+			MOSQUITTO.stop();
+		}
 		if (KEYCLOAK.isRunning()) {
 			KEYCLOAK.stop();
 		}
@@ -129,6 +139,9 @@ class CatalogIntegrationTests {
 		KEYCLOAK.start();
 		issuerUri = "http://" + KEYCLOAK.getHost() + ":" + KEYCLOAK.getMappedPort(8080) + "/realms/" + REALM;
 
+		MOSQUITTO.start();
+		registry.add("CATALOG_MQTT_ENABLED", () -> "true");
+		registry.add("MQTT_BROKER_URL", () -> "tcp://" + MOSQUITTO.getHost() + ":" + MOSQUITTO.getMappedPort(1883));
 		registry.add("DB_URL", POSTGRES::getJdbcUrl);
 		registry.add("DB_USERNAME", POSTGRES::getUsername);
 		registry.add("DB_PASSWORD", POSTGRES::getPassword);
@@ -795,5 +808,42 @@ class CatalogIntegrationTests {
 	}
 
 	private record ApiCall(HttpMethod method, String path, Object body) {
+	}
+
+	@Test
+	@Order(12)
+	void posTerminalsGetTheLatestStateOfEachProductOnSaleOverMqtt() throws Exception {
+		String broker = "tcp://" + MOSQUITTO.getHost() + ":" + MOSQUITTO.getMappedPort(1883);
+		java.util.Map<String, Map<String, Object>> tenantA = retained(broker, TENANT_A);
+		Map<String, Object> rice = tenantA.get(riceProductId.toString());
+		assertNotNull(rice, "The published rice reached its tenant's topic.");
+		assertEquals("PRODUCT_PUBLISHED", rice.get("type"));
+		assertEquals(130, rice.get("priceCents"));
+		assertEquals("PUBLISHED", rice.get("status"));
+		assertEquals(TENANT_A.toString(), rice.get("tenantId"));
+		assertTrue(tenantA.values().stream().anyMatch(message -> "PRODUCT_WITHDRAWN".equals(message.get("type"))),
+				"The withdrawn bread is retained as withdrawn.");
+		assertTrue(tenantA.values().stream().allMatch(message -> TENANT_A.toString().equals(message.get("tenantId"))));
+		assertTrue(retained(broker, TENANT_B).values().stream()
+				.noneMatch(message -> TENANT_A.toString().equals(message.get("tenantId"))),
+				"Tenant A products never reach tenant B's topic.");
+	}
+
+	@SuppressWarnings("unchecked")
+	private static java.util.Map<String, Map<String, Object>> retained(String broker, UUID tenant) throws Exception {
+		java.util.Map<String, Map<String, Object>> messages = new java.util.concurrent.ConcurrentHashMap<>();
+		org.eclipse.paho.client.mqttv3.MqttClient client = new org.eclipse.paho.client.mqttv3.MqttClient(
+				broker, "pos-test-" + UUID.randomUUID(), new org.eclipse.paho.client.mqttv3.persist.MemoryPersistence());
+		client.connect();
+		try {
+			client.subscribe("vengaveci/tenants/" + tenant + "/catalog/products/+", 1, (topic, message) -> messages.put(
+					topic.substring(topic.lastIndexOf('/') + 1),
+					OBJECT_MAPPER.readValue(message.getPayload(), Map.class)));
+			Thread.sleep(1_500);
+		} finally {
+			client.disconnect();
+			client.close();
+		}
+		return messages;
 	}
 }

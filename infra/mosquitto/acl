@@ -1,0 +1,6 @@
+# The Visual Catalog publishes the products of every tenant.
+user catalog
+topic write vengaveci/tenants/+/catalog/products/+
+
+# A POS terminal signs in with its tenant id as user name and reads only that tenant's products.
+pattern read vengaveci/tenants/%u/catalog/products/+
