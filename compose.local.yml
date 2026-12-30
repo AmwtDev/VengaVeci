@@ -313,9 +313,12 @@ services:
       DB_USERNAME: ${STOREFRONT_DB_USER:?Set STOREFRONT_DB_USER in .env.local}
       DB_PASSWORD: ${STOREFRONT_DB_PASSWORD:?Set STOREFRONT_DB_PASSWORD in .env.local}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      REDIS_HOST: storefront-redis
     ports:
       - "127.0.0.1:${STOREFRONT_SERVICE_PORT:-8088}:8088"
     depends_on:
+      storefront-redis:
+        condition: service_healthy
       kafka:
         condition: service_started
       storefront-microservice-db:
@@ -544,6 +547,20 @@ services:
       test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
       interval: 10s
       timeout: 5s
+      retries: 20
+
+  # Redis caches the public storefront read (requirement 11, the cache database). It holds nothing that cannot be
+  # read again from PostgreSQL, so it keeps no volume.
+  storefront-redis:
+    profiles: ["microservices"]
+    image: redis:7.4-alpine
+    command: ["redis-server", "--save", "", "--appendonly", "no", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:${STOREFRONT_REDIS_HOST_PORT:-6379}:6379"
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
       retries: 20
 
   # DynamoDB Local keeps sales in memory: they are lost when the container stops.

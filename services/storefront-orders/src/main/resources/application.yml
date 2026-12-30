@@ -37,6 +37,15 @@ spring:
         max.block.ms: 5000
     listener:
       ack-mode: record
+  data:
+    redis:
+      # Redis caches the public storefront read (requirement 11). Short timeouts: when Redis is slow or down, the
+      # read goes to PostgreSQL instead of waiting.
+      host: ${REDIS_HOST:localhost}
+      port: ${REDIS_PORT:6379}
+      password: ${REDIS_PASSWORD:}
+      timeout: ${REDIS_TIMEOUT:250ms}
+      connect-timeout: ${REDIS_CONNECT_TIMEOUT:250ms}
   security:
     oauth2:
       resourceserver:
@@ -44,6 +53,9 @@ spring:
           issuer-uri: ${KEYCLOAK_ISSUER_URI}
           jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
 storefront:
+  cache:
+    enabled: ${STOREFRONT_CACHE_ENABLED:true}
+    ttl: ${STOREFRONT_CACHE_TTL:30s}
   events:
     enabled: ${STOREFRONT_EVENTS_ENABLED:true}
     group-id: storefront-orders

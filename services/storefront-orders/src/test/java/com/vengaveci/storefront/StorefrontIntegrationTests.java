@@ -109,6 +109,8 @@ class StorefrontIntegrationTests {
 
 	private static final KafkaContainer KAFKA = new KafkaContainer("apache/kafka-native:3.8.0");
 
+	private static final GenericContainer<?> REDIS = new GenericContainer<>("redis:7.4-alpine").withExposedPorts(6379);
+
 	private static final GenericContainer<?> KEYCLOAK = new GenericContainer<>(
 			"quay.io/keycloak/keycloak:" + KEYCLOAK_VERSION)
 			.withEnv("KEYCLOAK_ADMIN", ADMIN_USERNAME)
@@ -141,9 +143,12 @@ class StorefrontIntegrationTests {
 	@Autowired
 	private JdbcTemplate jdbc;
 
+	@Autowired
+	private org.springframework.data.redis.core.StringRedisTemplate redis;
+
 	@AfterAll
 	static void stopContainers() {
-		for (GenericContainer<?> container : List.of(KEYCLOAK, KAFKA, POSTGRES)) {
+		for (GenericContainer<?> container : List.of(KEYCLOAK, REDIS, KAFKA, POSTGRES)) {
 			if (container.isRunning()) {
 				container.stop();
 			}
@@ -154,10 +159,13 @@ class StorefrontIntegrationTests {
 	static void configureProperties(DynamicPropertyRegistry registry) {
 		POSTGRES.start();
 		KAFKA.start();
+		REDIS.start();
 		KEYCLOAK.start();
 		issuerUri = "http://" + KEYCLOAK.getHost() + ":" + KEYCLOAK.getMappedPort(8080) + "/realms/" + REALM;
 
 		registry.add("DB_URL", POSTGRES::getJdbcUrl);
+		registry.add("REDIS_HOST", REDIS::getHost);
+		registry.add("REDIS_PORT", () -> REDIS.getMappedPort(6379));
 		registry.add("DB_USERNAME", POSTGRES::getUsername);
 		registry.add("DB_PASSWORD", POSTGRES::getPassword);
 		registry.add("KAFKA_BOOTSTRAP_SERVERS", KAFKA::getBootstrapServers);
@@ -405,6 +413,15 @@ class StorefrontIntegrationTests {
 				request(HttpMethod.GET, "/actuator/health/readiness", null, null, Map.of()).status());
 		assertEquals(HttpStatus.OK,
 				request(HttpMethod.GET, "/actuator/health/liveness", null, null, Map.of()).status());
+	}
+
+	@Test
+	@Order(9)
+	void thePublicReadIsCachedInRedisAndEveryWriteMovedTheGeneration() {
+		assertTrue(redis.keys("storefront:promotions:*:*").size() >= 1, "The public read was cached.");
+		String generation = redis.opsForValue().get("storefront:promotions:generation");
+		assertNotNull(generation);
+		assertTrue(Long.parseLong(generation) >= 3, "Publications, the order and its cancellation moved it.");
 	}
 
 	private static void sleep(long millis) {
