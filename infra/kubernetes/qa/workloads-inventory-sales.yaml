@@ -15,6 +15,11 @@ spec:
     metadata:
       labels:
         app: inventory-kardex
+      # Scraped by Prometheus inside the cluster (AM-29); the BFF never exposes /actuator to browsers.
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8084"
     spec:
       containers:
         - name: inventory-kardex
@@ -31,6 +36,14 @@ spec:
             - configMapRef:
                 name: qa-inventory-config
           env:
+            - name: SENTRY_ENVIRONMENT
+              value: qa
+            - name: SENTRY_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_SENTRY_DSN
+                  optional: true
             - name: SERVER_PORT
               value: "8084"
             - name: DB_PASSWORD
@@ -100,6 +113,11 @@ spec:
     metadata:
       labels:
         app: pos-sales
+      # Scraped by Prometheus inside the cluster (AM-29); the BFF never exposes /actuator to browsers.
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/path: /actuator/prometheus
+        prometheus.io/port: "8085"
     spec:
       containers:
         - name: pos-sales
@@ -114,6 +132,14 @@ spec:
             - configMapRef:
                 name: qa-sales-config
           env:
+            - name: SENTRY_ENVIRONMENT
+              value: qa
+            - name: SENTRY_DSN
+              valueFrom:
+                secretKeyRef:
+                  name: qa-app-secrets
+                  key: QA_SENTRY_DSN
+                  optional: true
             - name: SERVER_PORT
               value: "8085"
             - name: JAVA_TOOL_OPTIONS

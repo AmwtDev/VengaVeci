@@ -60,7 +60,7 @@ class StorefrontSecurityConfiguration {
 						.authenticationEntryPoint(authenticationEntryPoint)
 						.accessDeniedHandler(accessDeniedHandler))
 				.authorizeHttpRequests(authorize -> authorize
-						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+						.requestMatchers("/actuator/health", "/actuator/health/**", "/actuator/prometheus").permitAll()
 						// The portal's promotion search is public (API spec 3.3).
 						.requestMatchers(HttpMethod.GET, "/api/v1/stores/*/promotions").permitAll()
 						.anyRequest().authenticated())

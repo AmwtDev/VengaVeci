@@ -52,6 +52,8 @@ import com.sun.net.httpserver.HttpServer;
 import software.amazon.awssdk.services.dynamodb.DynamoDbClient;
 import software.amazon.awssdk.services.dynamodb.model.AttributeValue;
 
+// Metrics export is off in tests unless asked for; the Prometheus test needs it.
+@org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestMethodOrder(OrderAnnotation.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -768,4 +770,17 @@ class SalesIntegrationTests {
 			}
 		}
 	}
+
+	@Test
+	void prometheusScrapesTheServiceMetricsWithoutAToken() throws Exception {
+		java.net.http.HttpResponse<String> metrics = HTTP_CLIENT.send(
+				java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + port + "/actuator/prometheus"))
+						.GET().build(),
+				java.net.http.HttpResponse.BodyHandlers.ofString());
+		org.junit.jupiter.api.Assertions.assertEquals(200, metrics.statusCode());
+		org.junit.jupiter.api.Assertions.assertTrue(metrics.body().contains("jvm_memory_used_bytes"));
+		org.junit.jupiter.api.Assertions.assertTrue(metrics.body().contains("application=\"pos-sales\""),
+				"Every metric carries the service name.");
+	}
+
 }

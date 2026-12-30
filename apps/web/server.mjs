@@ -281,6 +281,10 @@ async function handleLocalMockEvent(request, response) {
 
 async function proxyApi(request, response, requestUrl, prefix) {
   const healthPath = /\/actuator\/health(?:\/|$)/.test(requestUrl.pathname);
+  // Metrics and other actuator endpoints are for Prometheus inside the cluster, never for the browser.
+  if (!healthPath && /\/actuator(?:\/|$)/.test(requestUrl.pathname)) {
+    return sendJson(response, 404, { message: 'Recurso no encontrado.' });
+  }
   let authenticated = null;
   try {
     authenticated = healthPath ? null : await getSession(request);

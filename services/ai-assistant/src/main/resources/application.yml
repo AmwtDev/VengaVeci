@@ -75,10 +75,17 @@ eureka:
     service-url:
       defaultZone: ${EUREKA_SERVER_URL}
 management:
+  # Every metric carries the service name, so one Prometheus and one Grafana dashboard cover all services.
+  metrics:
+    tags:
+      application: ${spring.application.name}
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:
@@ -88,3 +95,12 @@ management:
           include: livenessState
         readiness:
           include: readinessState,mongo,rabbit
+
+sentry:
+  # Errors go to Sentry only when SENTRY_DSN is set; no personal data and no traces by default.
+  dsn: ${SENTRY_DSN:}
+  environment: ${SENTRY_ENVIRONMENT:local}
+  send-default-pii: false
+  traces-sample-rate: ${SENTRY_TRACES_SAMPLE_RATE:0.0}
+  logging:
+    minimum-event-level: error
