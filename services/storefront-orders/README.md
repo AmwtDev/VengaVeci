@@ -79,6 +79,12 @@ migrate first.
 - GraphQL (AM-78), WebSocket order updates (AM-79), the QA deployment (AM-80),
   and the customer screens (AM-81).
 
+## Swagger UI
+
+`http://localhost:8088/swagger-ui.html` shows `contracts/openapi/storefront-orders.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Tests
 
 Run `mvn -q verify` from the repository root with

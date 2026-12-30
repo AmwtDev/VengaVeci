@@ -61,6 +61,12 @@ database is Supabase PostgreSQL: use its connection string with
 `compose.local.yml` starts `catalog-microservice-db` with `CATALOG_DB_USER`
 and `CATALOG_DB_PASSWORD` from `.env.local`. The default port is 8083.
 
+## Swagger UI
+
+`http://localhost:8083/swagger-ui.html` shows `contracts/openapi/visual-catalog.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Verification
 
 Run `mvn -q verify` from the repository root with `-pl services/visual-catalog -am`.

@@ -19,6 +19,7 @@
         <grpc.version>1.86.0</grpc.version>
         <protobuf.version>3.25.9</protobuf.version>
         <resilience4j.version>2.4.0</resilience4j.version>
+        <springdoc.version>3.1.1</springdoc.version>
     </properties>
 
     <dependencyManagement>
@@ -46,6 +47,11 @@
                 <groupId>io.github.resilience4j</groupId>
                 <artifactId>resilience4j-circuitbreaker</artifactId>
                 <version>${resilience4j.version}</version>
+            </dependency>
+            <dependency>
+                <groupId>org.springdoc</groupId>
+                <artifactId>springdoc-openapi-starter-webmvc-ui</artifactId>
+                <version>${springdoc.version}</version>
             </dependency>
         </dependencies>
     </dependencyManagement>
@@ -76,6 +82,31 @@
                             <goals>
                                 <goal>generate</goal>
                             </goals>
+                        </execution>
+                    </executions>
+                </plugin>
+                <!-- Copies the service's own contract from contracts/openapi so Swagger UI shows the source of truth. -->
+                <plugin>
+                    <groupId>org.apache.maven.plugins</groupId>
+                    <artifactId>maven-resources-plugin</artifactId>
+                    <executions>
+                        <execution>
+                            <id>copy-openapi-contract</id>
+                            <phase>generate-resources</phase>
+                            <goals>
+                                <goal>copy-resources</goal>
+                            </goals>
+                            <configuration>
+                                <outputDirectory>${project.build.outputDirectory}/static/openapi</outputDirectory>
+                                <resources>
+                                    <resource>
+                                        <directory>${project.basedir}/../../contracts/openapi</directory>
+                                        <includes>
+                                            <include>${project.artifactId}.yaml</include>
+                                        </includes>
+                                    </resource>
+                                </resources>
+                            </configuration>
                         </execution>
                     </executions>
                 </plugin>

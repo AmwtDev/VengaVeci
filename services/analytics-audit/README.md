@@ -85,6 +85,12 @@ and `ANALYTICS_DB_PASSWORD` in `.env.local`. The web BFF proxies it under
 - The QA bucket, Athena workgroup and table, database and workload (AM-84),
   and the owner dashboard on web and Android (AM-85).
 
+## Swagger UI
+
+`http://localhost:8089/swagger-ui.html` shows `contracts/openapi/analytics-audit.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Tests
 
 Run `mvn -q verify` from the repository root with

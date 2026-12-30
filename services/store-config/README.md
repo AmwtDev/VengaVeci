@@ -50,6 +50,12 @@ migrated also refuses to start.
 
 The service user can read `flyway_schema_history` but not change it.
 
+## Swagger UI
+
+`http://localhost:8082/swagger-ui.html` shows `contracts/openapi/store-config.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Verification
 
 Run `mvn -q verify` from this module. Integration tests require Docker and use

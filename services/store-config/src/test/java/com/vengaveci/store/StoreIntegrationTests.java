@@ -806,4 +806,26 @@ class StoreIntegrationTests {
 
 	private record ApiCall(HttpMethod method, String path, Object body) {
 	}
+
+	@Test
+	void swaggerUiPublishesTheContractWithoutAToken() throws Exception {
+		java.net.http.HttpResponse<String> ui = HTTP_CLIENT.send(
+				java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + port + "/swagger-ui/index.html"))
+						.GET().build(),
+				java.net.http.HttpResponse.BodyHandlers.ofString());
+		org.junit.jupiter.api.Assertions.assertEquals(200, ui.statusCode());
+		java.net.http.HttpResponse<String> contract = HTTP_CLIENT.send(
+				java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + port + "/openapi/store-config.yaml"))
+						.GET().build(),
+				java.net.http.HttpResponse.BodyHandlers.ofString());
+		org.junit.jupiter.api.Assertions.assertEquals(200, contract.statusCode());
+		org.junit.jupiter.api.Assertions.assertTrue(contract.body().startsWith("openapi: 3"));
+		java.net.http.HttpResponse<String> config = HTTP_CLIENT.send(
+				java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + port + "/v3/api-docs/swagger-config"))
+						.GET().build(),
+				java.net.http.HttpResponse.BodyHandlers.ofString());
+		org.junit.jupiter.api.Assertions.assertEquals(200, config.statusCode());
+		org.junit.jupiter.api.Assertions.assertTrue(config.body().contains("/openapi/store-config.yaml"));
+	}
+
 }

@@ -92,6 +92,12 @@ sales are lost when it stops) and sets `DYNAMODB_ENDPOINT` and
 `SALES_CREATE_TABLE=true`. The default port is 8085. Readiness is down while the
 table is missing.
 
+## Swagger UI
+
+`http://localhost:8085/swagger-ui.html` shows `contracts/openapi/pos-sales.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Verification
 
 Run `mvn -q verify` from the repository root with `-pl services/pos-sales -am`.

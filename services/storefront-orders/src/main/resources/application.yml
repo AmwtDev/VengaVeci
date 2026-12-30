@@ -60,6 +60,14 @@ eureka:
   client:
     service-url:
       defaultZone: ${EUREKA_SERVER_URL}
+springdoc:
+  # Swagger UI shows contracts/openapi/storefront-orders.yaml, the source of truth; SWAGGER_UI_ENABLED=false turns both off.
+  api-docs:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui.html
+    url: /openapi/storefront-orders.yaml
 management:
   endpoints:
     web:

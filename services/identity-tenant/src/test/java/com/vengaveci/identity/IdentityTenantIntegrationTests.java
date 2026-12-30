@@ -584,4 +584,18 @@ class IdentityTenantIntegrationTests {
 	private static Map<String, Object> getMap(Map<String, Object> source) {
 		return new java.util.LinkedHashMap<>(source);
 	}
+
+	@Test
+	void swaggerUiPublishesTheContractWithoutAToken() throws Exception {
+		mockMvc.perform(get("/swagger-ui/index.html")).andExpect(status().isOk());
+		String contract = mockMvc.perform(get("/openapi/identity-tenant.yaml"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		org.junit.jupiter.api.Assertions.assertTrue(contract.startsWith("openapi: 3"));
+		String config = mockMvc.perform(get("/v3/api-docs/swagger-config"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		org.junit.jupiter.api.Assertions.assertTrue(config.contains("/openapi/identity-tenant.yaml"));
+	}
+
 }

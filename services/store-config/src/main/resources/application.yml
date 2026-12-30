@@ -28,6 +28,14 @@ eureka:
   client:
     service-url:
       defaultZone: ${EUREKA_SERVER_URL}
+springdoc:
+  # Swagger UI shows contracts/openapi/store-config.yaml, the source of truth; SWAGGER_UI_ENABLED=false turns both off.
+  api-docs:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+  swagger-ui:
+    enabled: ${SWAGGER_UI_ENABLED:true}
+    path: /swagger-ui.html
+    url: /openapi/store-config.yaml
 management:
   endpoints:
     web:
