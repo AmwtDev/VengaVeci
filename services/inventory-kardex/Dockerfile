@@ -13,6 +13,7 @@ COPY services/storefront-orders/pom.xml ./services/storefront-orders/pom.xml
 COPY services/analytics-audit/pom.xml ./services/analytics-audit/pom.xml
 COPY services/ai-assistant/pom.xml ./services/ai-assistant/pom.xml
 COPY contracts/proto ./contracts/proto
+COPY contracts/openapi ./contracts/openapi
 COPY services/inventory-kardex/src ./services/inventory-kardex/src
 RUN mvn -B -ntp -pl services/inventory-kardex -am -DskipTests package
 

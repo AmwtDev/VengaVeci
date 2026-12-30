@@ -68,6 +68,12 @@ table because `PROMOTIONS_CREATE_TABLE=true`. The web BFF proxies it under
 - The QA table, the Kubernetes workload, and Deploy QA.
 - The MVC console, reports export, SOAP endpoint, and AI proposals of Sprint 5.
 
+## Swagger UI
+
+`http://localhost:8087/swagger-ui.html` shows `contracts/openapi/promotion-rules.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Tests
 
 Run `mvn -q verify` from the repository root with

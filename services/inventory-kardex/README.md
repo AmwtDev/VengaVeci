@@ -115,6 +115,12 @@ starts `inventory-microservice-db` with `INVENTORY_DB_USER` and
 `INVENTORY_DB_PASSWORD` from `.env.local`. The default port is 8084. The QA
 deployment of this service is not configured yet (AM-56).
 
+## Swagger UI
+
+`http://localhost:8084/swagger-ui.html` shows `contracts/openapi/inventory-kardex.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Verification
 
 Run `mvn -q verify` from the repository root with `-pl services/inventory-kardex -am`.

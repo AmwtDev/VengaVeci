@@ -12,6 +12,7 @@ COPY services/promotion-rules/pom.xml ./services/promotion-rules/pom.xml
 COPY services/storefront-orders/pom.xml ./services/storefront-orders/pom.xml
 COPY services/analytics-audit/pom.xml ./services/analytics-audit/pom.xml
 COPY services/ai-assistant/pom.xml ./services/ai-assistant/pom.xml
+COPY contracts/openapi ./contracts/openapi
 COPY services/identity-tenant/src ./services/identity-tenant/src
 RUN mvn -B -ntp -pl services/identity-tenant -am -DskipTests package
 

@@ -89,6 +89,12 @@ Actuator exposes `/actuator/health/liveness` and
 `/actuator/health/readiness`. Readiness includes the database health check;
 liveness does not.
 
+## Swagger UI
+
+`http://localhost:8081/swagger-ui.html` shows `contracts/openapi/identity-tenant.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Verification
 
 Run from this module:

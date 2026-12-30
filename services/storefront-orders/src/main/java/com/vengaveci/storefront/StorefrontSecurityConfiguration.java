@@ -61,6 +61,8 @@ class StorefrontSecurityConfiguration {
 						.accessDeniedHandler(accessDeniedHandler))
 				.authorizeHttpRequests(authorize -> authorize
 						.requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
+						// Swagger UI and the published contract; off in an environment with SWAGGER_UI_ENABLED=false.
+						.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/v3/api-docs/**", "/openapi/**").permitAll()
 						// The portal's promotion search is public (API spec 3.3).
 						.requestMatchers(HttpMethod.GET, "/api/v1/stores/*/promotions").permitAll()
 						.anyRequest().authenticated())

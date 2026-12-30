@@ -67,6 +67,12 @@ Locally, `compose.local.yml` starts `assistant-mongo` and `assistant-rabbitmq` (
 `http://127.0.0.1:15672`) with the credentials `ASSISTANT_MONGO_*` and `ASSISTANT_RABBITMQ_*` from `.env.local`.
 The service listens on port 8090, and the web BFF proxies it under `/api/assistant/`.
 
+## Swagger UI
+
+`http://localhost:8090/swagger-ui.html` shows `contracts/openapi/ai-assistant.yaml`, the contract the code is tested
+against, copied into the jar at build time. "Authorize" takes a Keycloak access token. The page and the contract
+need no token; set `SWAGGER_UI_ENABLED=false` to turn both off, as Production should.
+
 ## Tests
 
 ```bash
