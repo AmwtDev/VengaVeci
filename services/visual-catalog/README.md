@@ -61,6 +61,21 @@ database is Supabase PostgreSQL: use its connection string with
 `compose.local.yml` starts `catalog-microservice-db` with `CATALOG_DB_USER`
 and `CATALOG_DB_PASSWORD` from `.env.local`. The default port is 8083.
 
+## Product changes over MQTT
+
+Requirement 15 (MQTT, AM-57). When a product on sale is published, changes its name, unit or price, or is withdrawn,
+the service publishes its latest state to `vengaveci/tenants/{tenantId}/catalog/products/{productId}` with QoS 1 and
+the retained flag, after the transaction commits. A POS terminal that connects reads the latest state of every product
+of its tenant and then each change. Changes to drafts and to descriptions send nothing. The message is described in
+`contracts/asyncapi/catalog-product-changes.yaml`.
+
+Mosquitto's ACL lets the `catalog` user write every tenant's topics and a POS user named after its tenant id read only
+its own (`infra/mosquitto/acl`). A broker failure never blocks a change: it is logged and counted in
+`catalog.mqtt.published{result=error}`. Settings: `CATALOG_MQTT_ENABLED` (off by default), `MQTT_BROKER_URL`,
+`MQTT_USERNAME`, `MQTT_PASSWORD`. Locally, `compose.local.yml` starts `mosquitto` on port 1883 and sets the catalog
+user's password from `CATALOG_MQTT_PASSWORD` in `.env.local`. Not in QA yet: AWS IoT Core or a Mosquitto pod comes
+with the POS clients.
+
 ## Verification
 
 Run `mvn -q verify` from the repository root with `-pl services/visual-catalog -am`.

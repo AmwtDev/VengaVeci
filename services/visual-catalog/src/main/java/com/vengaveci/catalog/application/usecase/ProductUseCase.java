@@ -13,6 +13,8 @@ import com.vengaveci.catalog.application.exception.ProductAlreadyExistsException
 import com.vengaveci.catalog.application.exception.ProductNotFoundException;
 import com.vengaveci.catalog.application.exception.ReferenceNotFoundException;
 import com.vengaveci.catalog.application.policy.CatalogAccessPolicy;
+import com.vengaveci.catalog.application.port.out.CatalogChangePublisher;
+import com.vengaveci.catalog.application.port.out.CatalogChangePublisher.Change;
 import com.vengaveci.catalog.application.port.out.CatalogReferenceRepository;
 import com.vengaveci.catalog.application.port.out.ProductRepository;
 import com.vengaveci.catalog.domain.CatalogOperation;
@@ -27,10 +29,13 @@ public class ProductUseCase {
 
 	private final ProductRepository products;
 	private final CatalogReferenceRepository references;
+	private final CatalogChangePublisher changes;
 
-	public ProductUseCase(ProductRepository products, CatalogReferenceRepository references) {
+	public ProductUseCase(ProductRepository products, CatalogReferenceRepository references,
+			CatalogChangePublisher changes) {
 		this.products = products;
 		this.references = references;
+		this.changes = changes;
 	}
 
 	@Transactional
@@ -96,19 +101,29 @@ public class ProductUseCase {
 		if (patch.name() != null && products.existsByTenantAndName(tenantId, patch.name(), productId)) {
 			throw new ProductAlreadyExistsException();
 		}
-		return products.save(product.update(patch));
+		Product saved = products.save(product.update(patch));
+		// Only a product on sale reaches the POS terminals.
+		if (saved.status() == ProductStatus.PUBLISHED && (saved.priceCents() != product.priceCents()
+				|| !saved.name().equals(product.name()) || saved.unitOfMeasure() != product.unitOfMeasure())) {
+			changes.productChanged(saved, Change.PRODUCT_UPDATED);
+		}
+		return saved;
 	}
 
 	@Transactional
 	public Product publish(UUID productId, UUID tenantId) {
-		return products.save(
+		Product saved = products.save(
 				productForTenant(productId, tenantId, CatalogOperation.PUBLISH_PRODUCT).publish());
+		changes.productChanged(saved, Change.PRODUCT_PUBLISHED);
+		return saved;
 	}
 
 	@Transactional
 	public Product withdraw(UUID productId, UUID tenantId) {
-		return products.save(
+		Product saved = products.save(
 				productForTenant(productId, tenantId, CatalogOperation.WITHDRAW_PRODUCT).withdraw());
+		changes.productChanged(saved, Change.PRODUCT_WITHDRAWN);
+		return saved;
 	}
 
 	private void requireCategory(String categoryCode) {

@@ -38,7 +38,22 @@ class ProductUseCaseTests {
 			UUID.randomUUID(), "GROCERIES", "RICE", "Arroz", "Arroz blanco, funda de 1 kg", UnitOfMeasure.PACKAGE);
 
 	private final InMemoryProducts products = new InMemoryProducts();
-	private final ProductUseCase useCase = new ProductUseCase(products, new References());
+	private final java.util.List<String> published = new java.util.ArrayList<>();
+	private final ProductUseCase useCase = new ProductUseCase(products, new References(),
+			(product, change) -> published.add(change + " " + product.name() + " " + product.priceCents()));
+
+	@Test
+	void onlyChangesToAProductOnSaleReachThePosTerminals() {
+		Product product = useCase.create(TENANT_A, new NewProduct(RICE.id(), null, null, null, null, 125));
+		useCase.update(product.id(), TENANT_A, new com.vengaveci.catalog.domain.ProductPatch(null, null, null, null, 120L));
+		useCase.publish(product.id(), TENANT_A);
+		useCase.update(product.id(), TENANT_A, new com.vengaveci.catalog.domain.ProductPatch(null, null, null, null, 130L));
+		useCase.update(product.id(), TENANT_A, new com.vengaveci.catalog.domain.ProductPatch(null, "Otro texto", null, null, null));
+		useCase.withdraw(product.id(), TENANT_A);
+
+		assertEquals(java.util.List.of("PRODUCT_PUBLISHED Arroz 120", "PRODUCT_UPDATED Arroz 130",
+				"PRODUCT_WITHDRAWN Arroz 130"), published, "A draft change and a description change send nothing.");
+	}
 
 	@Test
 	void productFromTemplateTakesTheTemplateValuesAndKeepsTheTenantPrice() {

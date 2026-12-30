@@ -1,0 +1,52 @@
+asyncapi: 3.0.0
+info:
+  title: VengaVeci Catalog product changes (MQTT)
+  version: 0.1.0
+  description: >-
+    The Visual Catalog publishes the latest state of each product of a tenant for its POS terminals
+    (requirement 15, AM-57). Messages are retained, QoS 1, and sent only after the change is committed.
+    A terminal reads the retained messages when it connects and then receives each change.
+servers:
+  local:
+    host: localhost:1883
+    protocol: mqtt
+    description: Mosquitto from compose.local.yml. The catalog user writes; a POS user named after its tenant id reads.
+channels:
+  productChanges:
+    address: 'vengaveci/tenants/{tenantId}/catalog/products/{productId}'
+    parameters:
+      tenantId:
+        description: Tenant that owns the product, from the access token of the change.
+      productId:
+        description: Product id.
+    messages:
+      productChanged:
+        $ref: '#/components/messages/productChanged'
+operations:
+  publishProductChange:
+    action: send
+    channel:
+      $ref: '#/channels/productChanges'
+    bindings:
+      mqtt:
+        qos: 1
+        retain: true
+components:
+  messages:
+    productChanged:
+      name: CatalogProductChanged
+      contentType: application/json
+      payload:
+        type: object
+        additionalProperties: false
+        required: [messageId, type, occurredAt, tenantId, productId, name, unitOfMeasure, priceCents, status]
+        properties:
+          messageId: {type: string, format: uuid}
+          type: {type: string, enum: [PRODUCT_PUBLISHED, PRODUCT_UPDATED, PRODUCT_WITHDRAWN]}
+          occurredAt: {type: string, format: date-time}
+          tenantId: {type: string, format: uuid}
+          productId: {type: string, format: uuid}
+          name: {type: string}
+          unitOfMeasure: {type: string}
+          priceCents: {type: integer, minimum: 0, description: Price in US dollar cents.}
+          status: {type: string, enum: [DRAFT, PUBLISHED]}

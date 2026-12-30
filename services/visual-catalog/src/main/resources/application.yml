@@ -28,6 +28,13 @@ spring:
     open-in-view: false
     hibernate:
       ddl-auto: validate
+catalog:
+  mqtt:
+    # Product changes for the POS terminals (requirement 15). Off unless a broker is configured.
+    enabled: ${CATALOG_MQTT_ENABLED:false}
+    broker-url: ${MQTT_BROKER_URL:tcp://localhost:1883}
+    username: ${MQTT_USERNAME:}
+    password: ${MQTT_PASSWORD:}
 eureka:
   client:
     service-url:
