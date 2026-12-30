@@ -62,10 +62,22 @@ only validates the schema, with its own user, and refuses to start if a
 migration is missing, altered, or newer than the code: the release pipeline must
 migrate first.
 
+## Cache (Redis)
+
+Redis caches the public read `GET /api/v1/stores/{storeId}/promotions` (requirement 11: the cache database). Each
+store's current promotions are kept for `STOREFRONT_CACHE_TTL` (30 s) under a generation number. A new promotion, a
+basket taken by an order or released by a cancellation moves the generation after its transaction commits, so every
+cached list is dropped at once. The service still filters by the current time, and placing an order locks the rows in
+PostgreSQL, so a stale list can show a basket for at most the time to live but can never sell it twice.
+
+When Redis is slow (over 250 ms) or down, the read goes to PostgreSQL. Hits, misses, and errors are counted in the
+`storefront.promotions.cache` metric. `STOREFRONT_CACHE_ENABLED=false` turns the cache off. Settings: `REDIS_HOST`,
+`REDIS_PORT`, `REDIS_PASSWORD`.
+
 ## Running locally
 
 `compose.local.yml` starts `storefront-orders` on port 8088 with
-`storefront-microservice-db` and Kafka. Set `STOREFRONT_DB_USER` and
+`storefront-microservice-db`, `storefront-redis` and Kafka. Set `STOREFRONT_DB_USER` and
 `STOREFRONT_DB_PASSWORD` in `.env.local`. The web BFF proxies it under
 `/api/storefront/`.
 
