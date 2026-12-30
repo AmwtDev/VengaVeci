@@ -62,6 +62,8 @@ import software.amazon.awssdk.services.s3.model.S3Object;
  * trail, the raw archive, and the daily read model once; an owner sees only their tenant (AR-02, NFR-05); a rebuild
  * from the trail restores the read model (S4-11).
  */
+// Metrics export is off in tests unless asked for; the Prometheus test needs it.
+@org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestMethodOrder(OrderAnnotation.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -388,6 +390,18 @@ class AnalyticsIntegrationTests {
 				request(HttpMethod.GET, "/actuator/health/readiness", null, null, Map.of()).status());
 		assertEquals(HttpStatus.OK,
 				request(HttpMethod.GET, "/actuator/health/liveness", null, null, Map.of()).status());
+	}
+
+	@Test
+	void prometheusScrapesTheServiceMetricsWithoutAToken() throws Exception {
+		java.net.http.HttpResponse<String> metrics = HTTP_CLIENT.send(
+				java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + port + "/actuator/prometheus"))
+						.GET().build(),
+				java.net.http.HttpResponse.BodyHandlers.ofString());
+		org.junit.jupiter.api.Assertions.assertEquals(200, metrics.statusCode());
+		org.junit.jupiter.api.Assertions.assertTrue(metrics.body().contains("jvm_memory_used_bytes"));
+		org.junit.jupiter.api.Assertions.assertTrue(metrics.body().contains("application=\"analytics-audit\""),
+				"Every metric carries the service name.");
 	}
 
 	private static void sleep(long millis) {

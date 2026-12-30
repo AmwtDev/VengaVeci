@@ -9,10 +9,17 @@ eureka:
     enable-self-preservation: false
 
 management:
+  # Every metric carries the service name, so one Prometheus and one Grafana dashboard cover all services.
+  metrics:
+    tags:
+      application: service-registry
+    distribution:
+      percentiles-histogram:
+        http.server.requests: true
   endpoints:
     web:
       exposure:
-        include: health
+        include: health,prometheus
   endpoint:
     health:
       probes:

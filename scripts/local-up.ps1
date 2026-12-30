@@ -48,6 +48,7 @@ foreach ($name in @(
     'ASSISTANT_MONGO_PASSWORD',
     'ASSISTANT_RABBITMQ_USER',
     'ASSISTANT_RABBITMQ_PASSWORD',
+    'GRAFANA_ADMIN_PASSWORD',
     'KEYCLOAK_ISSUER_URI'
 )) {
     if ([string]::IsNullOrWhiteSpace($values[$name]) -or $values[$name] -eq 'CHANGE_ME') {

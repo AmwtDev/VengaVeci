@@ -58,6 +58,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
  * a customer orders baskets of one store, and staff of that store's tenant move the order. Another customer and
  * another tenant's staff cannot see or move it (AR-02, NFR-05).
  */
+// Metrics export is off in tests unless asked for; the Prometheus test needs it.
+@org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @TestMethodOrder(OrderAnnotation.class)
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
@@ -405,6 +407,18 @@ class StorefrontIntegrationTests {
 				request(HttpMethod.GET, "/actuator/health/readiness", null, null, Map.of()).status());
 		assertEquals(HttpStatus.OK,
 				request(HttpMethod.GET, "/actuator/health/liveness", null, null, Map.of()).status());
+	}
+
+	@Test
+	void prometheusScrapesTheServiceMetricsWithoutAToken() throws Exception {
+		java.net.http.HttpResponse<String> metrics = HTTP_CLIENT.send(
+				java.net.http.HttpRequest.newBuilder(java.net.URI.create("http://localhost:" + port + "/actuator/prometheus"))
+						.GET().build(),
+				java.net.http.HttpResponse.BodyHandlers.ofString());
+		org.junit.jupiter.api.Assertions.assertEquals(200, metrics.statusCode());
+		org.junit.jupiter.api.Assertions.assertTrue(metrics.body().contains("jvm_memory_used_bytes"));
+		org.junit.jupiter.api.Assertions.assertTrue(metrics.body().contains("application=\"storefront-orders\""),
+				"Every metric carries the service name.");
 	}
 
 	private static void sleep(long millis) {

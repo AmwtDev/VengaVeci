@@ -51,6 +51,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.vengaveci.identity.adapter.out.keycloak.KeycloakAdminAdapter;
 
+// Metrics export is off in tests unless asked for; the Prometheus test needs it.
+@org.springframework.boot.micrometer.metrics.test.autoconfigure.AutoConfigureMetrics
 @SpringBootTest(properties = {
 		"spring.cloud.config.enabled=false",
 		"spring.cloud.discovery.enabled=false",
@@ -584,4 +586,14 @@ class IdentityTenantIntegrationTests {
 	private static Map<String, Object> getMap(Map<String, Object> source) {
 		return new java.util.LinkedHashMap<>(source);
 	}
+
+	@Test
+	void prometheusScrapesTheServiceMetricsWithoutAToken() throws Exception {
+		String metrics = mockMvc.perform(get("/actuator/prometheus"))
+				.andExpect(status().isOk())
+				.andReturn().getResponse().getContentAsString();
+		org.junit.jupiter.api.Assertions.assertTrue(metrics.contains("jvm_memory_used_bytes"));
+		org.junit.jupiter.api.Assertions.assertTrue(metrics.contains("application=\"identity-tenant\""));
+	}
+
 }
