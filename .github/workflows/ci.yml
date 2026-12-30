@@ -23,6 +23,25 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Lint GitHub Actions workflows
+        env:
+          ACTIONLINT_VERSION: 1.7.7
+          ACTIONLINT_SHA256: 023070a287cd8cccd71515fedc843f1985bf96c436b7effaecce67290e7e0757
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSLo "$archive" "https://github.com/rhysd/actionlint/releases/download/v${ACTIONLINT_VERSION}/actionlint_${ACTIONLINT_VERSION}_linux_amd64.tar.gz"
+          echo "$ACTIONLINT_SHA256  $archive" | sha256sum --check --strict
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          # Only the workflow syntax: the scripts are checked below.
+          "$RUNNER_TEMP/actionlint" -shellcheck=
+
+      - name: Check and test the deployment scripts
+        run: |
+          set -euo pipefail
+          shellcheck --severity=warning scripts/ci/*.sh
+          bash scripts/ci/qa-release.test.sh
+
       - name: Set up Terraform
         uses: hashicorp/setup-terraform@v3
         with:
@@ -103,3 +122,10 @@ jobs:
           docker compose -f compose.local.yml --profile microservices build identity-tenant store-config visual-catalog inventory-kardex pos-sales expenses-waste promotion-rules storefront-orders analytics-audit
           docker build -f services/service-registry/Dockerfile -t vengaveci/service-registry:ci .
           docker build -f apps/web/Dockerfile -t vengaveci/web-bff:ci .
+
+      - name: Check that the web image serves the application
+        run: |
+          set -euo pipefail
+          docker run --detach --name web-bff-ci --publish 127.0.0.1:5174:5174 vengaveci/web-bff:ci
+          curl --fail --silent --show-error --retry 10 --retry-delay 1 --retry-all-errors http://127.0.0.1:5174/ | grep '<html'
+          docker rm --force web-bff-ci

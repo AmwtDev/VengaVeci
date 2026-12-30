@@ -80,6 +80,26 @@ The secret is deleted without a recovery window on `terraform destroy`, so a lat
 - Database master credentials are fetched from AWS Secrets Manager into a temporary Kubernetes secret for the database-role bootstrap job, then deleted. The application pods only receive service and migration credentials.
 - The application credentials are read from the `vengaveci/qa/app-credentials` secret during the deployment step, masked in the log, and written to the `qa-app-secrets` and `qa-db-app-passwords` Kubernetes secrets.
 
+## Smoke tests, evidence, and rollback
+
+After every rollout, `scripts/ci/qa-smoke.sh` checks the web page, the health of each service, the Keycloak issuer, and one complete sign-in and sign-out with the QA test user. If a check fails, the run fails and the release is not recorded.
+
+Each Deploy QA run uploads the artifact `qa-deploy-evidence-<run>` with the commit, the image digests, the smoke test results, and who started it.
+
+`scripts/ci/qa-release.sh` keeps the current and the previous release next to the Terraform state. The **Rollback QA** workflow redeploys the previous images by digest:
+
+```bash
+git fetch origin QA
+git tag rollback-qa-2026-12-29 origin/QA
+git push origin rollback-qa-2026-12-29
+```
+
+- After a failed deployment, it returns to the last release that passed its smoke tests. Otherwise, it returns to the release before the current one.
+- It changes only the images. It does not undo Terraform, ConfigMaps, manifests, Keycloak settings, or database migrations. A migration must therefore stay compatible with the previous version of its service.
+- It needs two recorded releases, or one recorded release and a failed deployment.
+- Its artifact, `qa-rollback-evidence-<run>`, includes the time taken.
+- The next Deploy QA deploys the head of `QA` again, so fix or revert the change first.
+
 ## Login flow
 
 Keycloak imports the QA realm from the checked-in, secret-free realm export. The deployment step configures the `web` client as a confidential BFF client with the QA redirect URI, configures the `identity-tenant` service client, disables public registration, and provisions a non-privileged QA customer login. The browser uses `https://qa.vengaveci-qa.dns.army`; server-to-server traffic uses Kubernetes service DNS.

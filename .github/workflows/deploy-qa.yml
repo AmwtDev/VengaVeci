@@ -142,7 +142,10 @@ jobs:
           set -euo pipefail
           # The last successfully deployed commit is kept next to the Terraform state.
           marker="s3://$TF_STATE_BUCKET/vengaveci/qa/last-deployed-commit"
-          echo "QA_DEPLOY_MARKER=$marker" >> "$GITHUB_ENV"
+          {
+            echo "QA_DEPLOY_MARKER=$marker"
+            echo "QA_RELEASES_URI=s3://$TF_STATE_BUCKET/vengaveci/qa"
+          } >> "$GITHUB_ENV"
           base="$(aws s3 cp "$marker" - 2>/dev/null | tr -d '[:space:]' || true)"
           force_full=false
           [[ "$FORCE_FULL" == 'true' ]] && force_full=true
@@ -230,11 +233,15 @@ jobs:
           build_and_push() {
             local name="$1"
             local dockerfile="$2"
-            local repository
+            local repository digest
             repository="$(jq -r --arg name "$name" '.[$name]' <<< "$repositories")"
             docker build -f "$dockerfile" -t "$repository:$image_tag" .
             docker push "$repository:$image_tag"
-            jq --arg name "$name" --arg image "$repository:$image_tag" '.[$name] = $image' "$built" > "$built.tmp"
+            # Deploy by digest, so a rollback returns to exactly the same image.
+            digest="$(docker image inspect --format '{{json .RepoDigests}}' "$repository:$image_tag" \
+              | jq -r --arg repository "$repository" 'map(select(startswith($repository + "@")))[0] // empty')"
+            [[ -n "$digest" ]] || { echo "Could not read the pushed digest of $name." >&2; exit 1; }
+            jq --arg name "$name" --arg image "$digest" '.[$name] = $image' "$built" > "$built.tmp"
             mv "$built.tmp" "$built"
           }
 
@@ -309,6 +316,11 @@ jobs:
           aws eks update-kubeconfig --name "$cluster" --region "$AWS_REGION"
           echo 'EKS_KUBECTL_READY=true' >> "$GITHUB_ENV"
           kubectl apply -f infra/kubernetes/qa/namespace.yaml
+
+          # Rollback QA reads these values from the recorded release.
+          jq '{eks_cluster_name: .eks_cluster_name.value, qa_hostname: .qa_hostname.value,
+            api_target: .api_gateway_domain_target.value, test_username: .qa_test_username.value}' \
+            "$outputs" > "$RUNNER_TEMP/qa-environment.json"
 
           keycloak_host="$(jq -r '.keycloak_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
           identity_host="$(jq -r '.identity_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
@@ -533,6 +545,7 @@ jobs:
           for deployment in $deployments; do
             kubectl rollout status "deployment/$deployment" -n vengaveci-qa --timeout=15m
           done
+          bash scripts/ci/qa-release.sh images > "$RUNNER_TEMP/qa-images.json"
 
           if [[ "$QA_RUN_KEYCLOAK_BOOTSTRAP" == 'true' ]]; then
             kubectl delete job qa-keycloak-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
@@ -544,37 +557,75 @@ jobs:
             echo 'Keycloak configuration unchanged since the last QA deploy; skipping its bootstrap job.'
           fi
 
-      - name: Verify the QA edge
+      - name: Smoke tests
         shell: bash
         run: |
           set -euo pipefail
-          api_target="$(jq -r '.api_gateway_domain_target.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
-          # Right after a rollout the load balancer can answer 502 for a few seconds,
-          # until the new pods are in rotation, so give the edge up to three minutes.
-          for attempt in $(seq 1 18); do
-            if curl --fail --silent --show-error --max-time 10 --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/healthz"; then
-              break
-            fi
-            [[ "$attempt" -lt 18 ]] || { echo 'QA edge health check still failing after three minutes.' >&2; exit 1; }
-            echo "QA edge not ready yet (attempt $attempt of 18); retrying in 10 seconds."
-            sleep 10
-          done
-          discovery="$(curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/realms/vengaveci/.well-known/openid-configuration")"
-          expected_issuer="https://$QA_HOSTNAME/realms/vengaveci"
-          [[ "$(jq -r .issuer <<< "$discovery")" == "$expected_issuer" ]]
-          login_redirect="$(curl --fail --silent --show-error --output /dev/null --write-out '%{redirect_url}' --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/auth/login")"
-          [[ "$login_redirect" == "https://$QA_HOSTNAME/realms/vengaveci/protocol/openid-connect/auth?"* ]]
-          curl --fail --silent --show-error --output /dev/null --connect-to "$QA_HOSTNAME:443:$api_target:443" "$login_redirect"
-          echo "QA edge health, Keycloak issuer, login redirect, and login page checks passed."
+          outputs="$RUNNER_TEMP/qa-terraform-outputs.json"
+          api_target="$(jq -r '.api_gateway_domain_target.value' "$outputs")"
           echo "Create Dynv6 CNAME: qa -> $api_target"
           echo "Dynv6 CNAME: qa -> \`$api_target\`" >> "$GITHUB_STEP_SUMMARY"
+          SMOKE_USERNAME="$(jq -r '.qa_test_username.value' "$outputs")"
+          SMOKE_PASSWORD="$(aws secretsmanager get-secret-value --secret-id "$(jq -r '.app_secret_arn.value' "$outputs")" \
+            --query SecretString --output text | jq -r '.QA_TEST_USER_PASSWORD // empty')"
+          [[ -n "$SMOKE_PASSWORD" ]] || { echo 'The app credentials secret has no QA_TEST_USER_PASSWORD.' >&2; exit 1; }
+          echo "::add-mask::$SMOKE_PASSWORD"
+          SMOKE_SERVICES='identity stores catalog'
+          if [[ "$(jq -r '.inventory_sales_enabled.value // false' "$outputs")" == 'true' ]]; then
+            SMOKE_SERVICES="$SMOKE_SERVICES inventory sales"
+          fi
+          SMOKE_CONNECT_TO="$QA_HOSTNAME:443:$api_target:443"
+          export SMOKE_USERNAME SMOKE_PASSWORD SMOKE_SERVICES SMOKE_CONNECT_TO
+          bash scripts/ci/qa-smoke.sh "https://$QA_HOSTNAME" "$RUNNER_TEMP/qa-smoke.json"
 
-      - name: Record the deployed commit
+      - name: Record the release
         shell: bash
         run: |
           set -euo pipefail
+          # Without a rollout the images are still those of the current release.
+          if [[ ! -s "$RUNNER_TEMP/qa-images.json" ]]; then
+            bash scripts/ci/qa-release.sh current > "$RUNNER_TEMP/qa-current.json"
+            jq '.images // empty' "$RUNNER_TEMP/qa-current.json" > "$RUNNER_TEMP/qa-images.json"
+            jq '.environment // empty' "$RUNNER_TEMP/qa-current.json" > "$RUNNER_TEMP/qa-environment.json"
+          fi
+          if [[ -s "$RUNNER_TEMP/qa-images.json" ]]; then
+            jq -n --arg commit "$QA_COMMIT" --arg actor "$GITHUB_ACTOR" --arg recorded_at "$(date -u +%FT%TZ)" \
+              --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              --slurpfile images "$RUNNER_TEMP/qa-images.json" \
+              --slurpfile environment "$RUNNER_TEMP/qa-environment.json" \
+              '{kind: "deploy", commit: $commit, run_url: $run_url, actor: $actor, recorded_at: $recorded_at,
+                images: $images[0], environment: $environment[0]}' > "$RUNNER_TEMP/qa-release.json"
+            bash scripts/ci/qa-release.sh record "$RUNNER_TEMP/qa-release.json"
+          fi
           printf '%s\n' "$QA_COMMIT" | aws s3 cp - "$QA_DEPLOY_MARKER"
           echo "Recorded $QA_COMMIT as the last successful QA deploy."
+
+      - name: Write the deployment evidence
+        if: always() && env.QA_COMMIT != ''
+        shell: bash
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          images="$RUNNER_TEMP/qa-images.json"
+          smoke="$RUNNER_TEMP/qa-smoke.json"
+          [[ -s "$images" ]] || echo '{}' > "$images"
+          [[ -s "$smoke" ]] || echo '[]' > "$smoke"
+          # Artifacts of a public repository are public: leave the registry host out.
+          jq -n --arg commit "$QA_COMMIT" --arg result "$RESULT" --arg actor "$GITHUB_ACTOR" \
+            --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg finished_at "$(date -u +%FT%TZ)" --slurpfile images "$images" --slurpfile smoke "$smoke" \
+            '{kind: "deploy", environment: "qa", commit: $commit, result: $result, actor: $actor, run_url: $run_url,
+              finished_at: $finished_at, images: ($images[0] | map_values(sub("^[^/]+/"; ""))), smoke_tests: $smoke[0]}' \
+            | tee "$RUNNER_TEMP/qa-evidence.json"
+
+      - name: Upload the deployment evidence
+        if: always() && env.QA_COMMIT != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-deploy-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qa-evidence.json
+          if-no-files-found: warn
 
       - name: Remove temporary database bootstrap credentials
         if: always() && env.EKS_CLUSTER_NAME != '' && env.EKS_KUBECTL_READY == 'true'
