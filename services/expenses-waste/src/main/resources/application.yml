@@ -1,0 +1,71 @@
+server:
+  port: 8086
+
+spring:
+  application:
+    name: expenses-waste
+  cloud:
+    config:
+      enabled: false
+  datasource:
+    # RDS PostgreSQL in QA and Production; a local container otherwise.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  flyway:
+    locations: classpath:db/migration
+    user: ${DB_MIGRATION_USERNAME:${DB_USERNAME}}
+    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD}}
+    placeholders:
+      service_db_user: ${DB_USERNAME}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 5000
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+waste:
+  outbox:
+    relay:
+      enabled: ${WASTE_OUTBOX_RELAY_ENABLED:true}
+      interval: ${WASTE_OUTBOX_RELAY_INTERVAL:1s}
+      topic:
+        waste-recorded: ${WASTE_RECORDED_TOPIC:waste.recorded.v1}
+  evidence:
+    # Private bucket for evidence photographs (AM-68); Terraform creates it in QA (AM-69).
+    bucket: ${WASTE_EVIDENCE_BUCKET:vengaveci-waste-evidence}
+    region: ${AWS_REGION:us-east-1}
+    # Set only for S3Mock: the endpoint the service uses, and the one put into presigned URLs for browsers.
+    endpoint: ${S3_ENDPOINT:}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:}
+    create-bucket: ${WASTE_EVIDENCE_CREATE_BUCKET:false}
+    url-ttl: ${WASTE_EVIDENCE_URL_TTL:5m}
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_SERVER_URL}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db

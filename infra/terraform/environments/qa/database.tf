@@ -116,3 +116,29 @@ resource "aws_db_instance" "store" {
     Name = "vengaveci-${var.environment}-store"
   }
 }
+
+# Visual Catalog (AM-40, AM-41). DEC-02 names Supabase as the catalog's PaaS; until a Supabase
+# project exists for QA, the catalog uses a small RDS PostgreSQL instance like the other
+# services. Moving to Supabase only changes DB_URL and the credentials.
+resource "aws_db_instance" "catalog" {
+  identifier                  = "vengaveci-${var.environment}-catalog"
+  engine                      = "postgres"
+  instance_class              = "db.t3.micro"
+  allocated_storage           = 20
+  storage_type                = "gp3"
+  db_name                     = "catalog"
+  username                    = "catalog_admin"
+  manage_master_user_password = true
+  db_subnet_group_name        = aws_db_subnet_group.application.name
+  vpc_security_group_ids      = [aws_security_group.application_database.id]
+  publicly_accessible         = false
+  storage_encrypted           = true
+  backup_retention_period     = 1
+  auto_minor_version_upgrade  = true
+  deletion_protection         = false
+  skip_final_snapshot         = true
+
+  tags = {
+    Name = "vengaveci-${var.environment}-catalog"
+  }
+}

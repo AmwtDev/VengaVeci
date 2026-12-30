@@ -1,0 +1,177 @@
+name: Rollback QA
+
+# Redeploys the previous QA images. Two ways to start it:
+# - Push a tag that starts with rollback-qa- on the QA branch, for example:
+#     git fetch origin QA
+#     git tag rollback-qa-2026-12-29 origin/QA
+#     git push origin rollback-qa-2026-12-29
+#   This works before the file reaches main.
+# - From the Actions tab (only once this file is on main): Run workflow, pick
+#   the QA branch under "Use workflow from".
+#
+# Where it returns to:
+# - after a deployment that failed its rollout or smoke tests: the last release
+#   that passed them;
+# - otherwise: the release before the current one.
+# Running it twice returns to the release it left.
+#
+# It changes only the images. It does not undo Terraform, ConfigMaps, Kubernetes
+# manifests, Keycloak settings, or database migrations, so a migration has to
+# stay compatible with the previous version of its service.
+# The next Deploy QA deploys the head of QA again: fix or revert the change first.
+
+on:
+  push:
+    tags: ['rollback-qa-*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Never at the same time as a deployment or a destroy.
+concurrency:
+  group: deploy-qa
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Redeploy the previous QA images
+    if: github.ref == 'refs/heads/QA' || startsWith(github.ref, 'refs/tags/rollback-qa-')
+    runs-on: ubuntu-latest
+    environment: qa
+    timeout-minutes: 45
+    env:
+      AWS_REGION: us-east-1
+      AWS_ACCESS_KEY_ID: ${{ secrets.AWS_ACCESS_KEY_ID }}
+      AWS_SECRET_ACCESS_KEY: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+      AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
+
+    steps:
+      - name: Start the clock
+        run: echo "STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
+
+      - name: Check out the deployment scripts
+        uses: actions/checkout@v4
+
+      - name: Check AWS Academy credentials
+        shell: bash
+        run: |
+          set -euo pipefail
+          for name in AWS_ACCESS_KEY_ID AWS_SECRET_ACCESS_KEY AWS_SESSION_TOKEN; do
+            [[ -n "${!name:-}" ]] || { echo "The 'qa' environment has no $name secret. Copy it from the current AWS Academy session." >&2; exit 1; }
+          done
+
+      - name: Configure temporary AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          aws-access-key-id: ${{ secrets.AWS_ACCESS_KEY_ID }}
+          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          aws-session-token: ${{ secrets.AWS_SESSION_TOKEN }}
+          aws-region: us-east-1
+
+      - name: Read the recorded releases
+        shell: bash
+        run: |
+          set -euo pipefail
+          account_id="$(aws sts get-caller-identity --query Account --output text)"
+          [[ "$account_id" =~ ^[0-9]{12}$ ]] || { echo 'Could not read the AWS account ID. The Academy session may have expired.' >&2; exit 1; }
+          export QA_RELEASES_URI="s3://vengaveci-qa-tfstate-${account_id: -4}/vengaveci/qa"
+          current="$RUNNER_TEMP/current.json"
+          bash scripts/ci/qa-release.sh current > "$current"
+          [[ -s "$current" ]] || { echo 'No QA release is recorded yet, so there is nothing to roll back to.' >&2; exit 1; }
+          {
+            echo "QA_RELEASES_URI=$QA_RELEASES_URI"
+            echo "EKS_CLUSTER_NAME=$(jq -r '.environment.eks_cluster_name' "$current")"
+            echo "QA_HOSTNAME=$(jq -r '.environment.qa_hostname' "$current")"
+            echo "QA_API_TARGET=$(jq -r '.environment.api_target' "$current")"
+            echo "QA_TEST_USERNAME=$(jq -r '.environment.test_username' "$current")"
+          } >> "$GITHUB_ENV"
+
+      - name: Temporarily open the EKS API to this runner
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo 'EKS_API_ACCESS_OPENED=true' >> "$GITHUB_ENV"
+          bash scripts/ci/eks-api-access.sh open "$EKS_CLUSTER_NAME"
+
+      - name: Redeploy the previous images
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/kubectl-bin"
+          curl -fsSLo "$RUNNER_TEMP/kubectl-bin/kubectl" https://dl.k8s.io/release/v1.36.0/bin/linux/amd64/kubectl
+          chmod 0755 "$RUNNER_TEMP/kubectl-bin/kubectl"
+          export PATH="$RUNNER_TEMP/kubectl-bin:$PATH"
+          aws eks update-kubeconfig --name "$EKS_CLUSTER_NAME" --region "$AWS_REGION"
+          bash scripts/ci/qa-release.sh images > "$RUNNER_TEMP/images-before.json"
+          bash scripts/ci/qa-release.sh target "$RUNNER_TEMP/images-before.json" > "$RUNNER_TEMP/target.json"
+          echo "Rolling back to commit $(jq -r .commit "$RUNNER_TEMP/target.json")."
+          bash scripts/ci/qa-release.sh apply "$RUNNER_TEMP/target.json"
+          bash scripts/ci/qa-release.sh images > "$RUNNER_TEMP/images-after.json"
+
+      - name: Smoke tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          SMOKE_USERNAME="$QA_TEST_USERNAME"
+          SMOKE_PASSWORD="$(aws secretsmanager get-secret-value --secret-id vengaveci/qa/app-credentials \
+            --query SecretString --output text | jq -r '.QA_TEST_USER_PASSWORD // empty')"
+          [[ -n "$SMOKE_PASSWORD" ]] || { echo 'The app credentials secret has no QA_TEST_USER_PASSWORD.' >&2; exit 1; }
+          echo "::add-mask::$SMOKE_PASSWORD"
+          SMOKE_SERVICES='identity stores catalog'
+          if jq -e 'has("inventory-kardex")' "$RUNNER_TEMP/images-after.json" > /dev/null; then
+            SMOKE_SERVICES="$SMOKE_SERVICES inventory sales"
+          fi
+          SMOKE_CONNECT_TO="$QA_HOSTNAME:443:$QA_API_TARGET:443"
+          export SMOKE_USERNAME SMOKE_PASSWORD SMOKE_SERVICES SMOKE_CONNECT_TO
+          bash scripts/ci/qa-smoke.sh "https://$QA_HOSTNAME" "$RUNNER_TEMP/smoke.json"
+
+      - name: Record the rollback
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq --arg actor "$GITHUB_ACTOR" --arg recorded_at "$(date -u +%FT%TZ)" \
+            --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --slurpfile images "$RUNNER_TEMP/images-after.json" \
+            '. + {kind: "rollback", actor: $actor, recorded_at: $recorded_at, run_url: $run_url, images: $images[0]}' \
+            "$RUNNER_TEMP/target.json" > "$RUNNER_TEMP/release.json"
+          bash scripts/ci/qa-release.sh record "$RUNNER_TEMP/release.json"
+          # Deploy QA rebuilds what changed since this commit, so it has to match the images now running.
+          jq -r .commit "$RUNNER_TEMP/release.json" | aws s3 cp - "$QA_RELEASES_URI/last-deployed-commit"
+
+      - name: Write the rollback evidence
+        if: always() && env.QA_RELEASES_URI != ''
+        shell: bash
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          for file in images-before images-after target; do
+            [[ -s "$RUNNER_TEMP/$file.json" ]] || echo '{}' > "$RUNNER_TEMP/$file.json"
+          done
+          [[ -s "$RUNNER_TEMP/smoke.json" ]] || echo '[]' > "$RUNNER_TEMP/smoke.json"
+          # Artifacts of a public repository are public: leave the registry host out.
+          jq -n --arg result "$RESULT" --arg actor "$GITHUB_ACTOR" --arg finished_at "$(date -u +%FT%TZ)" \
+            --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --argjson seconds "$(( $(date +%s) - STARTED_AT ))" \
+            --slurpfile before "$RUNNER_TEMP/images-before.json" --slurpfile after "$RUNNER_TEMP/images-after.json" \
+            --slurpfile target "$RUNNER_TEMP/target.json" --slurpfile smoke "$RUNNER_TEMP/smoke.json" \
+            'def short: map_values(sub("^[^/]+/"; ""));
+            {kind: "rollback", environment: "qa", result: $result, commit: $target[0].commit, seconds: $seconds,
+              actor: $actor, run_url: $run_url, finished_at: $finished_at, images_before: ($before[0] | short),
+              images_after: ($after[0] | short), smoke_tests: $smoke[0]}' \
+            | tee "$RUNNER_TEMP/qa-rollback-evidence.json"
+          echo "Rollback $RESULT in $(( $(date +%s) - STARTED_AT )) seconds." >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload the rollback evidence
+        if: always() && env.QA_RELEASES_URI != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-rollback-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qa-rollback-evidence.json
+          if-no-files-found: warn
+
+      - name: Close public EKS API access
+        if: always() && env.EKS_API_ACCESS_OPENED == 'true'
+        shell: bash
+        run: bash scripts/ci/eks-api-access.sh close "$EKS_CLUSTER_NAME"

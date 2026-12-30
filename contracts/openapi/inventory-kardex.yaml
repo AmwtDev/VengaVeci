@@ -1,0 +1,487 @@
+openapi: 3.0.3
+info:
+  title: VengaVeci Inventory and Stock Ledger API
+  version: 0.1.0
+  description: Sprint 3 Inventory and Stock Ledger operations (AM-48, AM-49, AM-50). POST /api/v1/inventory/receipts
+    and GET /api/v1/inventory/kardex are listed in 02 Synchronous API Specification, section 3.4; GET /api/v1/inventory/balances
+    is proposed by AM-49 and needs product owner approval. Errors use the shared DEC-37 format. The tenant always
+    comes from the verified tenant_id claim; a tenantId in a request body is ignored.
+servers:
+- url: /
+tags:
+- name: Inventory and Stock Ledger
+paths:
+  /api/v1/inventory/receipts:
+    post:
+      tags:
+      - Inventory and Stock Ledger
+      operationId: recordStockReceipt
+      summary: Record a stock receipt
+      description: Records a delivery from a supplier. Each item becomes a lot with its own cost and expiry, adds
+        a RECEIPT movement to the stock ledger, raises the on-hand balance, and writes a StockReceived.v1 event
+        to the outbox in the same transaction. A repeated Idempotency-Key with the same body returns the first receipt
+        with Idempotent-Replayed true; with a different body it returns 409. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateReceiptRequest'
+            examples:
+              receipt:
+                value:
+                  supplierReference: Factura 001-001-000123
+                  receivedAt: '2026-12-28T12:00:00Z'
+                  items:
+                  - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                    quantity: 12.5
+                    unitCostCents: 95
+                    expiresOn: '2027-06-30'
+      responses:
+        '201':
+          description: Receipt recorded, or the first receipt returned again for a repeated key.
+          headers:
+            Idempotent-Replayed:
+              description: true when the key was already used with the same body.
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StockReceipt'
+              examples:
+                recorded:
+                  value:
+                    receiptId: 0b7e4c2d-91a5-4e3f-b6d8-2c1a9f0e7d45
+                    tenantId: 6f1c2a90-3b7e-4d1a-9c55-0e2f8a7b1c34
+                    supplierReference: Factura 001-001-000123
+                    receivedAt: '2026-12-28T12:00:00Z'
+                    createdAt: '2026-12-28T12:00:00Z'
+                    items:
+                    - lotId: e5c1a7b3-2d9f-4b68-a0e4-7f3c1d2b9a86
+                      productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                      quantity: 12.5
+                      unitCostCents: 95
+                      expiresOn: '2027-06-30'
+                      balanceAfter: 12.5
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyReused'
+  /api/v1/inventory/kardex:
+    get:
+      tags:
+      - Inventory and Stock Ledger
+      operationId: getStockLedger
+      summary: Query stock movements (kardex)
+      description: Returns the on-hand balance and the movements of one product of the caller's tenant, newest first,
+        with cursor pagination. OWNER only for now; access for an authorized CASHIER waits for the owner setting
+        that grants it.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/ProductIdQuery'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Movements of the product.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Kardex'
+              examples:
+                kardex:
+                  value:
+                    productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                    onHand: 12.5
+                    nextCursor: null
+                    items:
+                    - movementId: 9a2f6e1c-4b7d-4c3a-8f05-d1e2b3c4a5f6
+                      type: RECEIPT
+                      quantityDelta: 12.5
+                      balanceAfter: 12.5
+                      unitCostCents: 95
+                      lotId: e5c1a7b3-2d9f-4b68-a0e4-7f3c1d2b9a86
+                      referenceType: STOCK_RECEIPT
+                      referenceId: 0b7e4c2d-91a5-4e3f-b6d8-2c1a9f0e7d45
+                      occurredAt: '2026-12-28T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/inventory/balances:
+    get:
+      tags:
+      - Inventory and Stock Ledger
+      operationId: listStockBalances
+      summary: List on-hand balances
+      description: Lists on-hand balances of the caller's tenant, for the given products or for all (at most 500).
+        Proposed by AM-49; not yet in 02 Synchronous API Specification. OWNER and CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/ProductIdsQuery'
+      responses:
+        '200':
+          description: Balances of the caller's tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BalanceList'
+              examples:
+                balances:
+                  value:
+                    items:
+                    - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                      onHand: 12.5
+                      updatedAt: '2026-12-28T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Correlation identifier. The API gateway generates one when this header is absent.
+      schema:
+        type: string
+      example: corr-91da52f1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Makes a retried receipt store once. Scoped to the tenant.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,100}$
+      example: factura-001-001-000123
+    ProductIdQuery:
+      name: productId
+      in: query
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+    ProductIdsQuery:
+      name: productId
+      in: query
+      required: false
+      description: Repeat for several products (at most 100). Omit for all products.
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 100
+        items:
+          $ref: '#/components/schemas/Identifier'
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        pattern: ^[1-9][0-9]{0,18}$
+  responses:
+    ValidationError:
+      description: The request does not match its schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationError:
+              value:
+                code: VALIDATION_ERROR
+                message: The request does not match its schema.
+                details:
+                - items[0].quantity
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    Unauthorized:
+      description: The token is missing, invalid, expired, or has the wrong audience.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value:
+                code: UNAUTHORIZED
+                message: Authentication is required.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    Forbidden:
+      description: The caller's role or tenant does not allow the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            forbidden:
+              value:
+                code: FORBIDDEN
+                message: The caller's role or tenant does not allow the operation.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    IdempotencyKeyReused:
+      description: The Idempotency-Key was already used with a different body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            idempotencyKeyReused:
+              value:
+                code: IDEMPOTENCY_KEY_REUSED
+                message: The Idempotency-Key was already used for a different request.
+                details:
+                - Idempotency-Key
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+  schemas:
+    Identifier:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+    Quantity:
+      type: number
+      multipleOf: 0.001
+      maximum: 1000000
+      description: Exact decimal with up to three places (units, kilograms, liters).
+      minimum: 0
+      exclusiveMinimum: true
+    SignedQuantity:
+      type: number
+      multipleOf: 0.001
+      description: Exact decimal with three places; may be negative.
+    UnitCostCents:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 100000000
+      description: Unit cost in integer cents (USD).
+    MovementType:
+      type: string
+      enum:
+      - RECEIPT
+      - SALE
+      - WASTE
+      - ADJUSTMENT
+    CreateReceiptRequest:
+      type: object
+      required:
+      - items
+      properties:
+        supplierReference:
+          type: string
+          maxLength: 120
+        receivedAt:
+          type: string
+          format: date-time
+          description: When the goods arrived. Defaults to now; at most 5 minutes in the future.
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/ReceiptLineRequest'
+    ReceiptLineRequest:
+      type: object
+      required:
+      - productId
+      - quantity
+      - unitCostCents
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+        unitCostCents:
+          $ref: '#/components/schemas/UnitCostCents'
+        expiresOn:
+          type: string
+          format: date
+    StockReceipt:
+      type: object
+      required:
+      - receiptId
+      - tenantId
+      - supplierReference
+      - receivedAt
+      - createdAt
+      - items
+      properties:
+        receiptId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        supplierReference:
+          type: string
+          nullable: true
+        receivedAt:
+          $ref: '#/components/schemas/Timestamp'
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ReceivedLot'
+    ReceivedLot:
+      type: object
+      required:
+      - lotId
+      - productId
+      - quantity
+      - unitCostCents
+      - expiresOn
+      - balanceAfter
+      properties:
+        lotId:
+          $ref: '#/components/schemas/Identifier'
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+        unitCostCents:
+          $ref: '#/components/schemas/UnitCostCents'
+        expiresOn:
+          type: string
+          format: date
+          nullable: true
+        balanceAfter:
+          $ref: '#/components/schemas/SignedQuantity'
+    Movement:
+      type: object
+      required:
+      - movementId
+      - type
+      - quantityDelta
+      - balanceAfter
+      - unitCostCents
+      - lotId
+      - referenceType
+      - referenceId
+      - occurredAt
+      properties:
+        movementId:
+          $ref: '#/components/schemas/Identifier'
+        type:
+          $ref: '#/components/schemas/MovementType'
+        quantityDelta:
+          $ref: '#/components/schemas/SignedQuantity'
+        balanceAfter:
+          $ref: '#/components/schemas/SignedQuantity'
+        unitCostCents:
+          type: integer
+          format: int64
+          nullable: true
+        lotId:
+          type: string
+          format: uuid
+          nullable: true
+        referenceType:
+          type: string
+        referenceId:
+          type: string
+        occurredAt:
+          $ref: '#/components/schemas/Timestamp'
+    Kardex:
+      type: object
+      required:
+      - productId
+      - onHand
+      - items
+      - nextCursor
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        onHand:
+          $ref: '#/components/schemas/SignedQuantity'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Movement'
+        nextCursor:
+          type: string
+          nullable: true
+          description: Pass as cursor for the next, older page; null on the last page.
+    Balance:
+      type: object
+      required:
+      - productId
+      - onHand
+      - updatedAt
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        onHand:
+          $ref: '#/components/schemas/SignedQuantity'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+    BalanceList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Balance'
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - details
+      - correlationId
+      - timestamp
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        correlationId:
+          type: string
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'

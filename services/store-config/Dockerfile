@@ -4,6 +4,14 @@ COPY pom.xml ./pom.xml
 COPY services/identity-tenant/pom.xml ./services/identity-tenant/pom.xml
 COPY services/store-config/pom.xml ./services/store-config/pom.xml
 COPY services/service-registry/pom.xml ./services/service-registry/pom.xml
+COPY services/visual-catalog/pom.xml ./services/visual-catalog/pom.xml
+COPY services/inventory-kardex/pom.xml ./services/inventory-kardex/pom.xml
+COPY services/pos-sales/pom.xml ./services/pos-sales/pom.xml
+COPY services/expenses-waste/pom.xml ./services/expenses-waste/pom.xml
+COPY services/promotion-rules/pom.xml ./services/promotion-rules/pom.xml
+COPY services/storefront-orders/pom.xml ./services/storefront-orders/pom.xml
+COPY services/analytics-audit/pom.xml ./services/analytics-audit/pom.xml
+COPY services/ai-assistant/pom.xml ./services/ai-assistant/pom.xml
 COPY services/store-config/src ./services/store-config/src
 RUN mvn -B -ntp -pl services/store-config -am -DskipTests package
 

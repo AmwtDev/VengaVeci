@@ -1,0 +1,12 @@
+package com.vengaveci.catalog.domain;
+
+public enum CatalogOperation {
+	LIST_CATEGORIES,
+	LIST_TEMPLATES,
+	CREATE_PRODUCT,
+	LIST_PRODUCTS,
+	READ_PRODUCT,
+	UPDATE_PRODUCT,
+	PUBLISH_PRODUCT,
+	WITHDRAW_PRODUCT
+}

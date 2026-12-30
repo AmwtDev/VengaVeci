@@ -1,0 +1,684 @@
+openapi: 3.0.3
+info:
+  title: VengaVeci Visual Catalog API
+  version: 0.1.0
+  description: Sprint 2 Visual Catalog operations (AM-35). Only POST /api/v1/catalog/products is listed in 02 Synchronous
+    API Specification, section 3.4; the other routes are proposed by AM-39 and need product owner approval. Errors
+    use the shared DEC-37 format. The tenant always comes from the verified tenant_id claim; a tenantId in a request
+    body is ignored.
+servers:
+- url: /
+tags:
+- name: Visual Catalog
+paths:
+  /api/v1/catalog/categories:
+    get:
+      tags:
+      - Visual Catalog
+      operationId: listCatalogCategories
+      summary: List catalog categories
+      description: Lists the global product categories. OWNER and CASHIER of a tenant.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      responses:
+        '200':
+          description: Global categories.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CategoryList'
+              examples:
+                categories:
+                  value:
+                    items:
+                    - code: GROCERIES
+                      name: Abarrotes
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/catalog/templates:
+    get:
+      tags:
+      - Visual Catalog
+      operationId: listProductTemplates
+      summary: List product templates
+      description: Lists the global product templates, optionally for one category. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/CategoryCodeQuery'
+      responses:
+        '200':
+          description: Global product templates.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductTemplateList'
+              examples:
+                templates:
+                  value:
+                    items:
+                    - templateId: b68c2d56-be27-569d-8200-79bffdc21124
+                      categoryCode: GROCERIES
+                      code: RICE
+                      name: Arroz
+                      description: Arroz blanco, funda de 1 kg
+                      unitOfMeasure: PACKAGE
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/catalog/products:
+    post:
+      tags:
+      - Visual Catalog
+      operationId: createCatalogProduct
+      summary: Create a product
+      description: Creates a DRAFT product in the caller's tenant, from a template or from scratch. With templateId,
+        a missing categoryCode, name, description, or unitOfMeasure takes the template's value; without it, categoryCode,
+        name, and unitOfMeasure are required. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateProductRequest'
+            examples:
+              fromTemplate:
+                value:
+                  templateId: b68c2d56-be27-569d-8200-79bffdc21124
+                  priceCents: 125
+              fromScratch:
+                value:
+                  categoryCode: BAKERY
+                  name: Pan de yuca
+                  unitOfMeasure: UNIT
+                  priceCents: 25
+      responses:
+        '201':
+          description: Product created in DRAFT status.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              examples:
+                created:
+                  value:
+                    productId: prd-5b7e0c19
+                    tenantId: tnt-8f3c1b27
+                    templateId: b68c2d56-be27-569d-8200-79bffdc21124
+                    categoryCode: GROCERIES
+                    name: Arroz
+                    description: Arroz blanco, funda de 1 kg
+                    unitOfMeasure: PACKAGE
+                    priceCents: 125
+                    status: DRAFT
+                    createdAt: '2026-12-28T12:00:00Z'
+                    updatedAt: '2026-12-28T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/ProductAlreadyExists'
+        '422':
+          $ref: '#/components/responses/ReferenceNotFound'
+    get:
+      tags:
+      - Visual Catalog
+      operationId: listCatalogProducts
+      summary: List the tenant's products
+      description: Lists the products of the caller's tenant, ordered by name. OWNER and CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/ProductStatusQuery'
+      - $ref: '#/components/parameters/CategoryCodeQuery'
+      responses:
+        '200':
+          description: Products of the caller's tenant.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductList'
+              examples:
+                products:
+                  value:
+                    items:
+                    - productId: prd-5b7e0c19
+                      tenantId: tnt-8f3c1b27
+                      templateId: b68c2d56-be27-569d-8200-79bffdc21124
+                      categoryCode: GROCERIES
+                      name: Arroz
+                      description: Arroz blanco, funda de 1 kg
+                      unitOfMeasure: PACKAGE
+                      priceCents: 125
+                      status: DRAFT
+                      createdAt: '2026-12-28T12:00:00Z'
+                      updatedAt: '2026-12-28T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/catalog/products/{productId}:
+    get:
+      tags:
+      - Visual Catalog
+      operationId: getCatalogProduct
+      summary: Get a product
+      description: Reads a product of the caller's tenant. OWNER and CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Product details.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              examples:
+                found:
+                  value:
+                    productId: prd-5b7e0c19
+                    tenantId: tnt-8f3c1b27
+                    templateId: b68c2d56-be27-569d-8200-79bffdc21124
+                    categoryCode: GROCERIES
+                    name: Arroz
+                    description: Arroz blanco, funda de 1 kg
+                    unitOfMeasure: PACKAGE
+                    priceCents: 125
+                    status: DRAFT
+                    createdAt: '2026-12-28T12:00:00Z'
+                    updatedAt: '2026-12-28T12:00:00Z'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      tags:
+      - Visual Catalog
+      operationId: updateCatalogProduct
+      summary: Update a product
+      description: Updates any supplied field of a product of the caller's tenant. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/ProductId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateProductRequest'
+            examples:
+              updatePrice:
+                value:
+                  priceCents: 130
+      responses:
+        '200':
+          description: Product updated.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Product'
+              examples:
+                updated:
+                  value:
+                    productId: prd-5b7e0c19
+                    tenantId: tnt-8f3c1b27
+                    templateId: b68c2d56-be27-569d-8200-79bffdc21124
+                    categoryCode: GROCERIES
+                    name: Arroz
+                    description: Arroz blanco, funda de 1 kg
+                    unitOfMeasure: PACKAGE
+                    priceCents: 130
+                    status: DRAFT
+                    createdAt: '2026-12-28T12:00:00Z'
+                    updatedAt: '2026-12-28T12:00:00Z'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/ProductAlreadyExists'
+        '422':
+          $ref: '#/components/responses/ReferenceNotFound'
+  /api/v1/catalog/products/{productId}/publication:
+    post:
+      tags:
+      - Visual Catalog
+      operationId: publishCatalogProduct
+      summary: Publish a product
+      description: Moves a product from DRAFT to PUBLISHED. The price must be above zero. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Product published.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPublication'
+              examples:
+                published:
+                  value:
+                    productId: prd-5b7e0c19
+                    status: PUBLISHED
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidStateTransition'
+        '422':
+          $ref: '#/components/responses/ProductNotReady'
+  /api/v1/catalog/products/{productId}/withdrawal:
+    post:
+      tags:
+      - Visual Catalog
+      operationId: withdrawCatalogProduct
+      summary: Withdraw a product
+      description: Moves a product from PUBLISHED back to DRAFT. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/ProductId'
+      responses:
+        '200':
+          description: Product withdrawn.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ProductPublication'
+              examples:
+                withdrawn:
+                  value:
+                    productId: prd-5b7e0c19
+                    status: DRAFT
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/InvalidStateTransition'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Correlation identifier. The API gateway generates one when this header is absent.
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: corr-91da52f1
+    ProductId:
+      name: productId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+      example: prd-5b7e0c19
+    CategoryCodeQuery:
+      name: categoryCode
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/CategoryCode'
+      example: GROCERIES
+    ProductStatusQuery:
+      name: status
+      in: query
+      required: false
+      schema:
+        $ref: '#/components/schemas/ProductStatus'
+      example: PUBLISHED
+  responses:
+    ValidationError:
+      description: The request does not match its schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationError:
+              value:
+                code: VALIDATION_ERROR
+                message: The request does not match its schema.
+                details:
+                - priceCents
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    Unauthorized:
+      description: The token is missing, expired, or has the wrong audience.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value:
+                code: UNAUTHORIZED
+                message: Authentication is required.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    Forbidden:
+      description: The caller's role or tenant does not allow the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            forbidden:
+              value:
+                code: FORBIDDEN
+                message: The caller's role or tenant does not allow the operation.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    NotFound:
+      description: The resource does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notFound:
+              value:
+                code: NOT_FOUND
+                message: The resource was not found.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    ProductAlreadyExists:
+      description: The tenant already has a product with this name or from this template.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            productAlreadyExists:
+              value:
+                code: PRODUCT_ALREADY_EXISTS
+                message: The tenant already has a product with this name or from this template.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    ReferenceNotFound:
+      description: The request names a category or template that does not exist.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            referenceNotFound:
+              value:
+                code: REFERENCE_NOT_FOUND
+                message: The request names a category or template that does not exist.
+                details:
+                - templateId
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    InvalidStateTransition:
+      description: The product cannot move to the requested state.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            invalidStateTransition:
+              value:
+                code: INVALID_STATE_TRANSITION
+                message: The product cannot move to the requested state.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    ProductNotReady:
+      description: The product needs a name and a price above zero before publication.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            productNotReady:
+              value:
+                code: PRODUCT_NOT_READY
+                message: The product needs a name and a price above zero before publication.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+  schemas:
+    Identifier:
+      type: string
+    Timestamp:
+      type: string
+      format: date-time
+    CategoryCode:
+      type: string
+      pattern: ^[A-Z][A-Z0-9_]{0,39}$
+    ProductName:
+      type: string
+      minLength: 1
+      maxLength: 120
+    ProductDescription:
+      type: string
+      maxLength: 500
+    PriceCents:
+      type: integer
+      format: int64
+      minimum: 0
+      maximum: 100000000
+      description: Price in integer cents (USD).
+    UnitOfMeasure:
+      type: string
+      enum:
+      - UNIT
+      - KILOGRAM
+      - GRAM
+      - LITER
+      - MILLILITER
+      - PACKAGE
+    ProductStatus:
+      type: string
+      enum:
+      - DRAFT
+      - PUBLISHED
+    Category:
+      type: object
+      required:
+      - code
+      - name
+      properties:
+        code:
+          $ref: '#/components/schemas/CategoryCode'
+        name:
+          type: string
+    CategoryList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Category'
+    ProductTemplate:
+      type: object
+      required:
+      - templateId
+      - categoryCode
+      - code
+      - name
+      - description
+      - unitOfMeasure
+      properties:
+        templateId:
+          $ref: '#/components/schemas/Identifier'
+        categoryCode:
+          $ref: '#/components/schemas/CategoryCode'
+        code:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        unitOfMeasure:
+          $ref: '#/components/schemas/UnitOfMeasure'
+    ProductTemplateList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/ProductTemplate'
+    CreateProductRequest:
+      type: object
+      required:
+      - priceCents
+      properties:
+        templateId:
+          $ref: '#/components/schemas/Identifier'
+        categoryCode:
+          $ref: '#/components/schemas/CategoryCode'
+        name:
+          $ref: '#/components/schemas/ProductName'
+        description:
+          $ref: '#/components/schemas/ProductDescription'
+        unitOfMeasure:
+          $ref: '#/components/schemas/UnitOfMeasure'
+        priceCents:
+          $ref: '#/components/schemas/PriceCents'
+    UpdateProductRequest:
+      type: object
+      properties:
+        name:
+          $ref: '#/components/schemas/ProductName'
+        description:
+          $ref: '#/components/schemas/ProductDescription'
+        categoryCode:
+          $ref: '#/components/schemas/CategoryCode'
+        unitOfMeasure:
+          $ref: '#/components/schemas/UnitOfMeasure'
+        priceCents:
+          $ref: '#/components/schemas/PriceCents'
+    Product:
+      type: object
+      required:
+      - productId
+      - tenantId
+      - templateId
+      - categoryCode
+      - name
+      - description
+      - unitOfMeasure
+      - priceCents
+      - status
+      - createdAt
+      - updatedAt
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        templateId:
+          type: string
+          nullable: true
+          description: The global template the product was created from, if any.
+        categoryCode:
+          $ref: '#/components/schemas/CategoryCode'
+        name:
+          type: string
+        description:
+          type: string
+          nullable: true
+        unitOfMeasure:
+          $ref: '#/components/schemas/UnitOfMeasure'
+        priceCents:
+          $ref: '#/components/schemas/PriceCents'
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+    ProductList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Product'
+    ProductPublication:
+      type: object
+      required:
+      - productId
+      - status
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          $ref: '#/components/schemas/ProductStatus'
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - details
+      - correlationId
+      - timestamp
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        correlationId:
+          $ref: '#/components/schemas/Identifier'
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'

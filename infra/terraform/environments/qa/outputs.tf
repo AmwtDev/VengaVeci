@@ -97,3 +97,38 @@ output "qa_test_email" {
   value       = var.qa_test_email
   description = "Email of the QA customer login."
 }
+
+output "inventory_database_endpoint" {
+  value       = try(aws_rds_cluster.inventory[0].endpoint, null)
+  description = "Writer endpoint of the Inventory Aurora cluster; null while enable_inventory_sales_data is false."
+}
+
+output "inventory_database_master_secret_arn" {
+  value       = try(aws_rds_cluster.inventory[0].master_user_secret[0].secret_arn, null)
+  description = "Secrets Manager ARN of the Inventory Aurora master credentials."
+}
+
+output "pos_sales_table_name" {
+  value       = try(aws_dynamodb_table.pos_sales[0].name, null)
+  description = "DynamoDB table for POS Sales (SALES_TABLE_NAME)."
+}
+
+output "msk_bootstrap_brokers" {
+  value       = try(aws_msk_cluster.events[0].bootstrap_brokers, null)
+  description = "Plaintext MSK bootstrap brokers for clients inside EKS (KAFKA_BOOTSTRAP_SERVERS)."
+}
+
+output "catalog_database_endpoint" {
+  value       = aws_db_instance.catalog.address
+  description = "Private endpoint of the Visual Catalog PostgreSQL instance."
+}
+
+output "catalog_database_secret_arn" {
+  value       = aws_db_instance.catalog.master_user_secret[0].secret_arn
+  description = "Secrets Manager ARN of the Visual Catalog database master credentials."
+}
+
+output "inventory_sales_enabled" {
+  value       = var.enable_inventory_sales_data
+  description = "Whether the Inventory and POS Sales data and messaging resources exist, so their workloads can be deployed."
+}

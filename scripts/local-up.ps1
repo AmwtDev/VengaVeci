@@ -34,6 +34,20 @@ foreach ($name in @(
     'IDENTITY_DB_PASSWORD',
     'STORE_DB_USER',
     'STORE_DB_PASSWORD',
+    'CATALOG_DB_USER',
+    'CATALOG_DB_PASSWORD',
+    'INVENTORY_DB_USER',
+    'INVENTORY_DB_PASSWORD',
+    'WASTE_DB_USER',
+    'WASTE_DB_PASSWORD',
+    'STOREFRONT_DB_USER',
+    'STOREFRONT_DB_PASSWORD',
+    'ANALYTICS_DB_USER',
+    'ANALYTICS_DB_PASSWORD',
+    'ASSISTANT_MONGO_USER',
+    'ASSISTANT_MONGO_PASSWORD',
+    'ASSISTANT_RABBITMQ_USER',
+    'ASSISTANT_RABBITMQ_PASSWORD',
     'KEYCLOAK_ISSUER_URI'
 )) {
     if ([string]::IsNullOrWhiteSpace($values[$name]) -or $values[$name] -eq 'CHANGE_ME') {
@@ -140,3 +154,11 @@ Write-Output 'Local dependencies are ready.'
 Write-Output 'Keycloak:       http://127.0.0.1:8080'
 Write-Output 'identity-tenant: http://127.0.0.1:8081'
 Write-Output 'store-config:    http://127.0.0.1:8082'
+Write-Output 'visual-catalog:  http://127.0.0.1:8083'
+Write-Output 'inventory-kardex: http://127.0.0.1:8084'
+Write-Output 'pos-sales:       http://127.0.0.1:8085'
+Write-Output 'expenses-waste:  http://127.0.0.1:8086'
+Write-Output 'promotion-rules: http://127.0.0.1:8087'
+Write-Output 'storefront-orders: http://127.0.0.1:8088'
+Write-Output 'analytics-audit: http://127.0.0.1:8089'
+Write-Output 'ai-assistant: http://127.0.0.1:8090'

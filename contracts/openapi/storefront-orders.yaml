@@ -1,0 +1,446 @@
+openapi: 3.0.3
+info:
+  title: VengaVeci Storefront and Orders API
+  version: 0.1.0
+  description: Sprint 7 portal and pickup orders (AM-77; 02 Synchronous API Specification, section 3.3; BR-04).
+    GET /api/v1/stores/{storeId}/promotions, POST /api/v1/orders, PATCH /api/v1/orders/{orderId}/status, and
+    GET /api/v1/orders/{orderId} are in the API specification; GET /api/v1/orders is proposed and needs product owner
+    approval. Errors use the shared DEC-37 format. Staff always act on the tenant of their verified tenant_id claim; a
+    customer sees only the orders they placed. A tenantId in a request is ignored.
+servers:
+- url: /
+tags:
+- name: Storefront
+- name: Orders
+paths:
+  /api/v1/stores/{storeId}/promotions:
+    get:
+      tags:
+      - Storefront
+      operationId: listStorePromotions
+      summary: List the rescue baskets a customer can order at a store
+      description: Public. Published promotions of the store whose validity has started and not ended and that no
+        open order holds.
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - name: storeId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Identifier'
+      responses:
+        '200':
+          description: The available rescue baskets.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/StorePromotionList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+  /api/v1/orders:
+    post:
+      tags:
+      - Orders
+      operationId: placeOrder
+      summary: Place a pickup order
+      description: 'CUSTOMER only. Takes one or more rescue baskets of a single store (BR-04): baskets of two stores
+        answer 422 MULTIPLE_STORES. A basket that is not published, not valid now, or held by another order answers
+        409 PROMOTION_UNAVAILABLE, naming each one in details. The order belongs to the store''s tenant. The order,
+        its baskets, and OrderCreated.v1 in the outbox are written in one transaction. Idempotency-Key is required:
+        the same key with the same baskets returns the first order with Idempotent-Replayed true; with other baskets
+        it answers 409 IDEMPOTENCY_KEY_REUSED.'
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PlaceOrderRequest'
+            examples:
+              order:
+                value:
+                  items:
+                  - promotionId: 0194f6a2-3c1e-7b4d-9a2f-6e8d1c0b5a47
+      responses:
+        '201':
+          description: The order, new or replayed.
+          headers:
+            Idempotent-Replayed:
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Order'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '422':
+          $ref: '#/components/responses/MultipleStores'
+    get:
+      tags:
+      - Orders
+      operationId: listOrders
+      summary: List orders, newest first
+      description: A customer gets the orders they placed; OWNER and CASHIER get their tenant's orders. Proposed; needs
+        product owner approval.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - name: limit
+        in: query
+        required: false
+        schema:
+          type: integer
+          minimum: 1
+          maximum: 100
+          default: 20
+      - name: cursor
+        in: query
+        required: false
+        schema:
+          type: string
+          pattern: ^[1-9][0-9]{0,18}$
+      responses:
+        '200':
+          description: One page of orders.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OrderList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/orders/{orderId}:
+    get:
+      tags:
+      - Orders
+      operationId: getOrder
+      summary: Read an order
+      description: The customer who placed it, or OWNER and CASHIER of its tenant. Anyone else gets 404.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/OrderId'
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/orders/{orderId}/status:
+    patch:
+      tags:
+      - Orders
+      operationId: changeOrderStatus
+      summary: Move an order to its next status
+      description: 'OWNER or CASHIER of the order''s tenant. CREATED to CONFIRMED; CONFIRMED to PREPARING or
+        READY_FOR_PICKUP; PREPARING to READY_FOR_PICKUP; READY_FOR_PICKUP to PICKED_UP; any open status to CANCELLED,
+        which frees the baskets. Any other move answers 409 INVALID_ORDER_TRANSITION, and an order past its pickup
+        window 409 ORDER_EXPIRED. Each change writes OrderStatusChanged.v1, and the pickup also OrderPickedUp.v1.'
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/OrderId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StatusChangeRequest'
+            examples:
+              confirm:
+                value:
+                  status: CONFIRMED
+      responses:
+        '200':
+          $ref: '#/components/responses/OrderResult'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Correlation identifier. The API gateway generates one when this header is absent.
+      schema:
+        type: string
+      example: corr-91da52f1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Makes a retried order store once. Scoped to the customer.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,100}$
+      example: web-7f3a:0001
+    OrderId:
+      name: orderId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+  responses:
+    OrderResult:
+      description: The order as it stands.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Order'
+    ValidationError:
+      description: The request does not match its schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Unauthorized:
+      description: The token is missing, invalid, expired, or has the wrong audience.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Forbidden:
+      description: The caller's role or tenant does not allow the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    NotFound:
+      description: The order does not exist for the caller.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    Conflict:
+      description: PROMOTION_UNAVAILABLE, IDEMPOTENCY_KEY_REUSED, INVALID_ORDER_TRANSITION, or ORDER_EXPIRED.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unavailable:
+              value:
+                code: PROMOTION_UNAVAILABLE
+                message: A basket is no longer available. Refresh the store's promotions.
+                details:
+                - items[0].promotionId
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-29T12:00:00Z'
+    MultipleStores:
+      description: The baskets belong to more than one store (BR-04).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Identifier:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+    Cents:
+      type: integer
+      format: int64
+      minimum: 0
+      description: Amount in integer cents (USD).
+    OrderStatus:
+      type: string
+      enum:
+      - CREATED
+      - CONFIRMED
+      - PREPARING
+      - READY_FOR_PICKUP
+      - PICKED_UP
+      - CANCELLED
+      - EXPIRED
+    StorePromotionList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StorePromotion'
+    StorePromotion:
+      type: object
+      required:
+      - promotionId
+      - storeId
+      - title
+      - items
+      - priceCents
+      - validFrom
+      - validUntil
+      - pickupOnly
+      properties:
+        promotionId:
+          $ref: '#/components/schemas/Identifier'
+        storeId:
+          $ref: '#/components/schemas/Identifier'
+        title:
+          type: string
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/StorePromotionItem'
+        priceCents:
+          $ref: '#/components/schemas/Cents'
+        validFrom:
+          $ref: '#/components/schemas/Timestamp'
+        validUntil:
+          $ref: '#/components/schemas/Timestamp'
+        pickupOnly:
+          type: boolean
+    StorePromotionItem:
+      type: object
+      required:
+      - productId
+      - quantity
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        quantity:
+          type: number
+          multipleOf: 0.001
+    PlaceOrderRequest:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            $ref: '#/components/schemas/OrderItemRequest'
+    OrderItemRequest:
+      type: object
+      required:
+      - promotionId
+      properties:
+        promotionId:
+          $ref: '#/components/schemas/Identifier'
+    StatusChangeRequest:
+      type: object
+      required:
+      - status
+      properties:
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+    Order:
+      type: object
+      required:
+      - orderId
+      - tenantId
+      - storeId
+      - status
+      - items
+      - totalCents
+      - pickupBy
+      - createdAt
+      - updatedAt
+      properties:
+        orderId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        storeId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          $ref: '#/components/schemas/OrderStatus'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/OrderItem'
+        totalCents:
+          $ref: '#/components/schemas/Cents'
+        pickupBy:
+          $ref: '#/components/schemas/Timestamp'
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        updatedAt:
+          $ref: '#/components/schemas/Timestamp'
+    OrderItem:
+      type: object
+      required:
+      - promotionId
+      - title
+      - priceCents
+      properties:
+        promotionId:
+          $ref: '#/components/schemas/Identifier'
+        title:
+          type: string
+        priceCents:
+          $ref: '#/components/schemas/Cents'
+    OrderList:
+      type: object
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Order'
+        nextCursor:
+          type: string
+          nullable: true
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - details
+      - correlationId
+      - timestamp
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        correlationId:
+          type: string
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'

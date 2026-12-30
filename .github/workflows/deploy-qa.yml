@@ -1,8 +1,14 @@
 name: Deploy QA
 
 on:
+  # Runs when something is merged into QA, or when a tag is pushed:
+  #   deploy-qa-*       deploys what changed since the last successful QA deploy
+  #   deploy-qa-full-*  provisions and deploys everything
+  # A tag deploys the head of the QA branch, wherever the tag points. Example:
+  #   git tag deploy-qa-2026-12-28 origin/QA && git push origin deploy-qa-2026-12-28
   push:
     branches: [QA]
+    tags: ['deploy-qa-*']
   workflow_dispatch:
     inputs:
       full:
@@ -21,7 +27,7 @@ concurrency:
 jobs:
   deploy:
     name: Provision and deploy QA
-    if: github.ref == 'refs/heads/QA'
+    if: github.ref == 'refs/heads/QA' || startsWith(github.ref, 'refs/tags/deploy-qa-')
     runs-on: ubuntu-latest
     environment: qa
     timeout-minutes: 90
@@ -35,6 +41,9 @@ jobs:
       AWS_SESSION_TOKEN: ${{ secrets.AWS_SESSION_TOKEN }}
       TF_VAR_region: us-east-1
       TF_VAR_environment: qa
+      # Aurora, MSK and DynamoDB for Inventory and POS Sales cost the most, so they are off until
+      # the qa environment variable QA_ENABLE_INVENTORY_SALES is set to true (AM-56).
+      TF_VAR_enable_inventory_sales_data: ${{ vars.QA_ENABLE_INVENTORY_SALES == 'true' }}
 
     steps:
       - name: Check out QA source
@@ -42,6 +51,16 @@ jobs:
         with:
           # Full history, to compare with the last successfully deployed commit.
           fetch-depth: 0
+          # A deploy-qa-* tag deploys the QA branch, not the tagged commit.
+          ref: QA
+
+      - name: Resolve the QA commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          qa_commit="$(git rev-parse HEAD)"
+          echo "QA_COMMIT=$qa_commit" >> "$GITHUB_ENV"
+          echo "Deploying QA at $qa_commit (triggered by $GITHUB_REF)."
 
       - name: Check AWS Academy credentials
         shell: bash
@@ -118,16 +137,19 @@ jobs:
       - name: Decide what to deploy
         shell: bash
         env:
-          FORCE_FULL: ${{ github.event_name == 'workflow_dispatch' && inputs.full }}
+          FORCE_FULL: ${{ (github.event_name == 'workflow_dispatch' && inputs.full) || startsWith(github.ref, 'refs/tags/deploy-qa-full-') }}
         run: |
           set -euo pipefail
           # The last successfully deployed commit is kept next to the Terraform state.
           marker="s3://$TF_STATE_BUCKET/vengaveci/qa/last-deployed-commit"
-          echo "QA_DEPLOY_MARKER=$marker" >> "$GITHUB_ENV"
+          {
+            echo "QA_DEPLOY_MARKER=$marker"
+            echo "QA_RELEASES_URI=s3://$TF_STATE_BUCKET/vengaveci/qa"
+          } >> "$GITHUB_ENV"
           base="$(aws s3 cp "$marker" - 2>/dev/null | tr -d '[:space:]' || true)"
           force_full=false
           [[ "$FORCE_FULL" == 'true' ]] && force_full=true
-          bash scripts/ci/qa-deploy-plan.sh "$base" "$GITHUB_SHA" "$force_full" \
+          bash scripts/ci/qa-deploy-plan.sh "$base" "$QA_COMMIT" "$force_full" \
             >> "$GITHUB_ENV" 2>> "$GITHUB_STEP_SUMMARY"
           cat "$GITHUB_STEP_SUMMARY"
 
@@ -152,7 +174,23 @@ jobs:
                 echo 'QA_RUN_DB_BOOTSTRAP=true'
                 echo 'QA_RUN_KEYCLOAK_BOOTSTRAP=true'
                 echo 'QA_DEPLOY_WORKLOADS=true'
-                echo 'QA_BUILD_SERVICES=service-registry identity-tenant store-config web-bff'
+                echo 'QA_BUILD_SERVICES=service-registry identity-tenant store-config web-bff visual-catalog inventory-kardex pos-sales'
+              } >> "$GITHUB_ENV"
+            fi
+          fi
+          if [[ "$QA_RUN_TERRAFORM" != 'true' ]]; then
+            # Turning QA_ENABLE_INVENTORY_SALES on or off changes no file, so compare it with the state.
+            deployed_flag="$(jq -r '.inventory_sales_enabled.value // false' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            if [[ "$deployed_flag" != "$TF_VAR_enable_inventory_sales_data" ]]; then
+              echo "::notice::QA_ENABLE_INVENTORY_SALES is now $TF_VAR_enable_inventory_sales_data, so this run provisions and deploys everything."
+              QA_RUN_TERRAFORM=true
+              {
+                echo 'QA_DEPLOY_MODE=full'
+                echo 'QA_RUN_TERRAFORM=true'
+                echo 'QA_RUN_DB_BOOTSTRAP=true'
+                echo 'QA_RUN_KEYCLOAK_BOOTSTRAP=true'
+                echo 'QA_DEPLOY_WORKLOADS=true'
+                echo 'QA_BUILD_SERVICES=service-registry identity-tenant store-config web-bff visual-catalog inventory-kardex pos-sales'
               } >> "$GITHUB_ENV"
             fi
           fi
@@ -180,7 +218,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          image_tag="qa-${GITHUB_SHA:0:12}-${GITHUB_RUN_ATTEMPT}"
+          image_tag="qa-${QA_COMMIT:0:12}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           echo "IMAGE_TAG=$image_tag" >> "$GITHUB_ENV"
           built="$RUNNER_TEMP/qa-built-images.json"
           echo '{}' > "$built"
@@ -195,11 +233,15 @@ jobs:
           build_and_push() {
             local name="$1"
             local dockerfile="$2"
-            local repository
+            local repository digest
             repository="$(jq -r --arg name "$name" '.[$name]' <<< "$repositories")"
             docker build -f "$dockerfile" -t "$repository:$image_tag" .
             docker push "$repository:$image_tag"
-            jq --arg name "$name" --arg image "$repository:$image_tag" '.[$name] = $image' "$built" > "$built.tmp"
+            # Deploy by digest, so a rollback returns to exactly the same image.
+            digest="$(docker image inspect --format '{{json .RepoDigests}}' "$repository:$image_tag" \
+              | jq -r --arg repository "$repository" 'map(select(startswith($repository + "@")))[0] // empty')"
+            [[ -n "$digest" ]] || { echo "Could not read the pushed digest of $name." >&2; exit 1; }
+            jq --arg name "$name" --arg image "$digest" '.[$name] = $image' "$built" > "$built.tmp"
             mv "$built.tmp" "$built"
           }
 
@@ -209,6 +251,9 @@ jobs:
               identity-tenant) build_and_push identity-tenant services/identity-tenant/Dockerfile ;;
               store-config) build_and_push store-config services/store-config/Dockerfile ;;
               service-registry) build_and_push service-registry services/service-registry/Dockerfile ;;
+              visual-catalog) build_and_push visual-catalog services/visual-catalog/Dockerfile ;;
+              inventory-kardex) build_and_push inventory-kardex services/inventory-kardex/Dockerfile ;;
+              pos-sales) build_and_push pos-sales services/pos-sales/Dockerfile ;;
               *) echo "No Dockerfile is mapped for $service." >&2; exit 1 ;;
             esac
           done
@@ -249,7 +294,9 @@ jobs:
           app_secret="$(aws secretsmanager get-secret-value --secret-id "$app_secret_arn" --query SecretString --output text)"
           for name in QA_KEYCLOAK_ADMIN_PASSWORD QA_WEB_CLIENT_SECRET QA_IDENTITY_CLIENT_SECRET \
             QA_KEYCLOAK_DB_PASSWORD QA_IDENTITY_DB_PASSWORD QA_IDENTITY_MIGRATION_PASSWORD \
-            QA_STORE_DB_PASSWORD QA_STORE_MIGRATION_PASSWORD QA_TEST_USER_PASSWORD; do
+            QA_STORE_DB_PASSWORD QA_STORE_MIGRATION_PASSWORD QA_TEST_USER_PASSWORD \
+            QA_CATALOG_DB_PASSWORD QA_CATALOG_MIGRATION_PASSWORD QA_INVENTORY_DB_PASSWORD \
+            QA_INVENTORY_MIGRATION_PASSWORD; do
             value="$(jq -r --arg name "$name" '.[$name] // empty' <<< "$app_secret")"
             [[ -n "$value" ]] || { echo "The app credentials secret has no $name." >&2; exit 1; }
             echo "::add-mask::$value"
@@ -270,9 +317,22 @@ jobs:
           echo 'EKS_KUBECTL_READY=true' >> "$GITHUB_ENV"
           kubectl apply -f infra/kubernetes/qa/namespace.yaml
 
+          # Rollback QA reads these values from the recorded release.
+          jq '{eks_cluster_name: .eks_cluster_name.value, qa_hostname: .qa_hostname.value,
+            api_target: .api_gateway_domain_target.value, test_username: .qa_test_username.value}' \
+            "$outputs" > "$RUNNER_TEMP/qa-environment.json"
+
           keycloak_host="$(jq -r '.keycloak_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
           identity_host="$(jq -r '.identity_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
           store_host="$(jq -r '.store_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          catalog_host="$(jq -r '.catalog_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          inventory_sales_enabled="$(jq -r '.inventory_sales_enabled.value // false' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          inventory_host=''
+          if [[ "$inventory_sales_enabled" == 'true' ]]; then
+            inventory_host="$(jq -r '.inventory_database_endpoint.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            kafka_bootstrap="$(jq -r '.msk_bootstrap_brokers.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            sales_table="$(jq -r '.pos_sales_table_name.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+          fi
           kubectl create configmap qa-keycloak-config -n vengaveci-qa \
             --from-literal=KC_DB=postgres \
             --from-literal=KC_DB_URL="jdbc:postgresql://$keycloak_host:5432/keycloak" \
@@ -311,11 +371,40 @@ jobs:
             --from-literal=KEYCLOAK_WEB_CLIENT_ID=web \
             --from-literal=IDENTITY_SERVICE_URL=http://identity-tenant:8081 \
             --from-literal=STORE_SERVICE_URL=http://store-config:8082 \
+            --from-literal=CATALOG_SERVICE_URL=http://visual-catalog:8083 \
+            --from-literal=INVENTORY_SERVICE_URL=http://inventory-kardex:8084 \
+            --from-literal=SALES_SERVICE_URL=http://pos-sales:8085 \
             --dry-run=client -o yaml | kubectl apply -f -
+          kubectl create configmap qa-catalog-config -n vengaveci-qa \
+            --from-literal=DB_URL="jdbc:postgresql://$catalog_host:5432/catalog" \
+            --from-literal=DB_USERNAME=catalog_app \
+            --from-literal=DB_MIGRATION_USERNAME=catalog_migrator \
+            --dry-run=client -o yaml | kubectl apply -f -
+          if [[ "$inventory_sales_enabled" == 'true' ]]; then
+            kubectl create configmap qa-inventory-config -n vengaveci-qa \
+              --from-literal=DB_URL="jdbc:postgresql://$inventory_host:5432/inventory" \
+              --from-literal=DB_USERNAME=inventory_app \
+              --from-literal=DB_MIGRATION_USERNAME=inventory_migrator \
+              --from-literal=KAFKA_BOOTSTRAP_SERVERS="$kafka_bootstrap" \
+              --from-literal=INVENTORY_GRPC_PORT=9084 \
+              --dry-run=client -o yaml | kubectl apply -f -
+            kubectl create configmap qa-sales-config -n vengaveci-qa \
+              --from-literal=KAFKA_BOOTSTRAP_SERVERS="$kafka_bootstrap" \
+              --from-literal=SALES_TABLE_NAME="$sales_table" \
+              --from-literal=AWS_REGION="$AWS_REGION" \
+              --from-literal=INVENTORY_GRPC_TARGET=inventory-kardex:9084 \
+              --from-literal=CATALOG_SERVICE_URL=http://visual-catalog:8083 \
+              --dry-run=client -o yaml | kubectl apply -f -
+            kubectl create configmap qa-messaging-config -n vengaveci-qa \
+              --from-literal=KAFKA_BOOTSTRAP_SERVERS="$kafka_bootstrap" \
+              --dry-run=client -o yaml | kubectl apply -f -
+          fi
           kubectl create configmap qa-database-config -n vengaveci-qa \
             --from-literal=KEYCLOAK_DB_HOST="$keycloak_host" \
             --from-literal=IDENTITY_DB_HOST="$identity_host" \
             --from-literal=STORE_DB_HOST="$store_host" \
+            --from-literal=CATALOG_DB_HOST="$catalog_host" \
+            --from-literal=INVENTORY_DB_HOST="$inventory_host" \
             --dry-run=client -o yaml | kubectl apply -f -
           kubectl create configmap qa-keycloak-bootstrap-config -n vengaveci-qa \
             --from-literal=QA_HOSTNAME="$QA_HOSTNAME" \
@@ -351,22 +440,39 @@ jobs:
             --from-literal=QA_IDENTITY_MIGRATION_PASSWORD="$QA_IDENTITY_MIGRATION_PASSWORD" \
             --from-literal=QA_STORE_DB_PASSWORD="$QA_STORE_DB_PASSWORD" \
             --from-literal=QA_STORE_MIGRATION_PASSWORD="$QA_STORE_MIGRATION_PASSWORD" \
+            --from-literal=QA_CATALOG_DB_PASSWORD="$QA_CATALOG_DB_PASSWORD" \
+            --from-literal=QA_CATALOG_MIGRATION_PASSWORD="$QA_CATALOG_MIGRATION_PASSWORD" \
+            --from-literal=QA_INVENTORY_DB_PASSWORD="$QA_INVENTORY_DB_PASSWORD" \
+            --from-literal=QA_INVENTORY_MIGRATION_PASSWORD="$QA_INVENTORY_MIGRATION_PASSWORD" \
             --dry-run=client -o yaml | kubectl apply -f -
           if [[ "$QA_RUN_DB_BOOTSTRAP" == 'true' ]]; then
             keycloak_admin_arn="$(jq -r '.keycloak_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
             identity_admin_arn="$(jq -r '.identity_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
             store_admin_arn="$(jq -r '.store_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+            catalog_admin_arn="$(jq -r '.catalog_database_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
             keycloak_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$keycloak_admin_arn" --query SecretString --output text)"
             identity_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$identity_admin_arn" --query SecretString --output text)"
             store_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$store_admin_arn" --query SecretString --output text)"
+            catalog_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$catalog_admin_arn" --query SecretString --output text)"
             keycloak_admin_db_user="$(jq -r .username <<< "$keycloak_admin_secret")"
             keycloak_admin_db_password="$(jq -r .password <<< "$keycloak_admin_secret")"
             identity_admin_db_user="$(jq -r .username <<< "$identity_admin_secret")"
             identity_admin_db_password="$(jq -r .password <<< "$identity_admin_secret")"
             store_admin_db_user="$(jq -r .username <<< "$store_admin_secret")"
             store_admin_db_password="$(jq -r .password <<< "$store_admin_secret")"
-            for value in "$keycloak_admin_db_password" "$identity_admin_db_password" "$store_admin_db_password"; do
-              echo "::add-mask::$value"
+            catalog_admin_db_user="$(jq -r .username <<< "$catalog_admin_secret")"
+            catalog_admin_db_password="$(jq -r .password <<< "$catalog_admin_secret")"
+            inventory_admin_db_user=''
+            inventory_admin_db_password=''
+            if [[ "$inventory_sales_enabled" == 'true' ]]; then
+              inventory_admin_arn="$(jq -r '.inventory_database_master_secret_arn.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
+              inventory_admin_secret="$(aws secretsmanager get-secret-value --secret-id "$inventory_admin_arn" --query SecretString --output text)"
+              inventory_admin_db_user="$(jq -r .username <<< "$inventory_admin_secret")"
+              inventory_admin_db_password="$(jq -r .password <<< "$inventory_admin_secret")"
+            fi
+            for value in "$keycloak_admin_db_password" "$identity_admin_db_password" "$store_admin_db_password" \
+              "$catalog_admin_db_password" "$inventory_admin_db_password"; do
+              if [[ -n "$value" ]]; then echo "::add-mask::$value"; fi
             done
 
             kubectl create secret generic qa-db-admin-bootstrap -n vengaveci-qa \
@@ -376,6 +482,10 @@ jobs:
               --from-literal=IDENTITY_DB_ADMIN_PASSWORD="$identity_admin_db_password" \
               --from-literal=STORE_DB_ADMIN_USERNAME="$store_admin_db_user" \
               --from-literal=STORE_DB_ADMIN_PASSWORD="$store_admin_db_password" \
+              --from-literal=CATALOG_DB_ADMIN_USERNAME="$catalog_admin_db_user" \
+              --from-literal=CATALOG_DB_ADMIN_PASSWORD="$catalog_admin_db_password" \
+              --from-literal=INVENTORY_DB_ADMIN_USERNAME="$inventory_admin_db_user" \
+              --from-literal=INVENTORY_DB_ADMIN_PASSWORD="$inventory_admin_db_password" \
               --dry-run=client -o yaml | kubectl apply -f -
 
             kubectl delete job qa-database-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
@@ -407,14 +517,35 @@ jobs:
           IDENTITY_IMAGE="$(image_for identity-tenant)"
           STORE_IMAGE="$(image_for store-config)"
           WEB_IMAGE="$(image_for web-bff)"
-          export SERVICE_REGISTRY_IMAGE IDENTITY_IMAGE STORE_IMAGE WEB_IMAGE
-          envsubst '${SERVICE_REGISTRY_IMAGE} ${IDENTITY_IMAGE} ${STORE_IMAGE} ${WEB_IMAGE}' \
+          CATALOG_IMAGE="$(image_for visual-catalog)"
+          export SERVICE_REGISTRY_IMAGE IDENTITY_IMAGE STORE_IMAGE WEB_IMAGE CATALOG_IMAGE
+          envsubst '${SERVICE_REGISTRY_IMAGE} ${IDENTITY_IMAGE} ${STORE_IMAGE} ${WEB_IMAGE} ${CATALOG_IMAGE}' \
             < infra/kubernetes/qa/workloads.yaml > "$RUNNER_TEMP/workloads.yaml"
           kubectl apply -f "$RUNNER_TEMP/workloads.yaml"
 
-          for deployment in service-registry keycloak identity-tenant store-config web-bff; do
+          deployments='service-registry keycloak identity-tenant store-config visual-catalog web-bff'
+          if [[ "$inventory_sales_enabled" == 'true' ]]; then
+            # Topics first: the services do not create them (auto-creation is off on MSK).
+            kubectl delete job qa-kafka-topics -n vengaveci-qa --ignore-not-found --wait=true
+            kubectl apply -f infra/kubernetes/qa/kafka-topics-job.yaml
+            kubectl wait --for=condition=complete job/qa-kafka-topics -n vengaveci-qa --timeout=10m
+            INVENTORY_IMAGE="$(image_for inventory-kardex)"
+            SALES_IMAGE="$(image_for pos-sales)"
+            export INVENTORY_IMAGE SALES_IMAGE
+            envsubst '${INVENTORY_IMAGE} ${SALES_IMAGE}' \
+              < infra/kubernetes/qa/workloads-inventory-sales.yaml > "$RUNNER_TEMP/workloads-inventory-sales.yaml"
+            kubectl apply -f "$RUNNER_TEMP/workloads-inventory-sales.yaml"
+            deployments="$deployments inventory-kardex pos-sales"
+          else
+            # Their data resources are off (or were just destroyed), so the workloads cannot run.
+            kubectl delete deployment,service inventory-kardex pos-sales -n vengaveci-qa --ignore-not-found
+            echo 'Inventory and POS Sales are off: set the qa variable QA_ENABLE_INVENTORY_SALES to true to deploy them.'
+          fi
+
+          for deployment in $deployments; do
             kubectl rollout status "deployment/$deployment" -n vengaveci-qa --timeout=15m
           done
+          bash scripts/ci/qa-release.sh images > "$RUNNER_TEMP/qa-images.json"
 
           if [[ "$QA_RUN_KEYCLOAK_BOOTSTRAP" == 'true' ]]; then
             kubectl delete job qa-keycloak-bootstrap -n vengaveci-qa --ignore-not-found --wait=true
@@ -426,28 +557,75 @@ jobs:
             echo 'Keycloak configuration unchanged since the last QA deploy; skipping its bootstrap job.'
           fi
 
-      - name: Verify the QA edge
+      - name: Smoke tests
         shell: bash
         run: |
           set -euo pipefail
-          api_target="$(jq -r '.api_gateway_domain_target.value' "$RUNNER_TEMP/qa-terraform-outputs.json")"
-          curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/healthz"
-          discovery="$(curl --fail --silent --show-error --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/realms/vengaveci/.well-known/openid-configuration")"
-          expected_issuer="https://$QA_HOSTNAME/realms/vengaveci"
-          [[ "$(jq -r .issuer <<< "$discovery")" == "$expected_issuer" ]]
-          login_redirect="$(curl --fail --silent --show-error --output /dev/null --write-out '%{redirect_url}' --connect-to "$QA_HOSTNAME:443:$api_target:443" "https://$QA_HOSTNAME/auth/login")"
-          [[ "$login_redirect" == "https://$QA_HOSTNAME/realms/vengaveci/protocol/openid-connect/auth?"* ]]
-          curl --fail --silent --show-error --output /dev/null --connect-to "$QA_HOSTNAME:443:$api_target:443" "$login_redirect"
-          echo "QA edge health, Keycloak issuer, login redirect, and login page checks passed."
+          outputs="$RUNNER_TEMP/qa-terraform-outputs.json"
+          api_target="$(jq -r '.api_gateway_domain_target.value' "$outputs")"
           echo "Create Dynv6 CNAME: qa -> $api_target"
           echo "Dynv6 CNAME: qa -> \`$api_target\`" >> "$GITHUB_STEP_SUMMARY"
+          SMOKE_USERNAME="$(jq -r '.qa_test_username.value' "$outputs")"
+          SMOKE_PASSWORD="$(aws secretsmanager get-secret-value --secret-id "$(jq -r '.app_secret_arn.value' "$outputs")" \
+            --query SecretString --output text | jq -r '.QA_TEST_USER_PASSWORD // empty')"
+          [[ -n "$SMOKE_PASSWORD" ]] || { echo 'The app credentials secret has no QA_TEST_USER_PASSWORD.' >&2; exit 1; }
+          echo "::add-mask::$SMOKE_PASSWORD"
+          SMOKE_SERVICES='identity stores catalog'
+          if [[ "$(jq -r '.inventory_sales_enabled.value // false' "$outputs")" == 'true' ]]; then
+            SMOKE_SERVICES="$SMOKE_SERVICES inventory sales"
+          fi
+          SMOKE_CONNECT_TO="$QA_HOSTNAME:443:$api_target:443"
+          export SMOKE_USERNAME SMOKE_PASSWORD SMOKE_SERVICES SMOKE_CONNECT_TO
+          bash scripts/ci/qa-smoke.sh "https://$QA_HOSTNAME" "$RUNNER_TEMP/qa-smoke.json"
 
-      - name: Record the deployed commit
+      - name: Record the release
         shell: bash
         run: |
           set -euo pipefail
-          printf '%s\n' "$GITHUB_SHA" | aws s3 cp - "$QA_DEPLOY_MARKER"
-          echo "Recorded $GITHUB_SHA as the last successful QA deploy."
+          # Without a rollout the images are still those of the current release.
+          if [[ ! -s "$RUNNER_TEMP/qa-images.json" ]]; then
+            bash scripts/ci/qa-release.sh current > "$RUNNER_TEMP/qa-current.json"
+            jq '.images // empty' "$RUNNER_TEMP/qa-current.json" > "$RUNNER_TEMP/qa-images.json"
+            jq '.environment // empty' "$RUNNER_TEMP/qa-current.json" > "$RUNNER_TEMP/qa-environment.json"
+          fi
+          if [[ -s "$RUNNER_TEMP/qa-images.json" ]]; then
+            jq -n --arg commit "$QA_COMMIT" --arg actor "$GITHUB_ACTOR" --arg recorded_at "$(date -u +%FT%TZ)" \
+              --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              --slurpfile images "$RUNNER_TEMP/qa-images.json" \
+              --slurpfile environment "$RUNNER_TEMP/qa-environment.json" \
+              '{kind: "deploy", commit: $commit, run_url: $run_url, actor: $actor, recorded_at: $recorded_at,
+                images: $images[0], environment: $environment[0]}' > "$RUNNER_TEMP/qa-release.json"
+            bash scripts/ci/qa-release.sh record "$RUNNER_TEMP/qa-release.json"
+          fi
+          printf '%s\n' "$QA_COMMIT" | aws s3 cp - "$QA_DEPLOY_MARKER"
+          echo "Recorded $QA_COMMIT as the last successful QA deploy."
+
+      - name: Write the deployment evidence
+        if: always() && env.QA_COMMIT != ''
+        shell: bash
+        env:
+          RESULT: ${{ job.status }}
+        run: |
+          set -euo pipefail
+          images="$RUNNER_TEMP/qa-images.json"
+          smoke="$RUNNER_TEMP/qa-smoke.json"
+          [[ -s "$images" ]] || echo '{}' > "$images"
+          [[ -s "$smoke" ]] || echo '[]' > "$smoke"
+          # Artifacts of a public repository are public: leave the registry host out.
+          jq -n --arg commit "$QA_COMMIT" --arg result "$RESULT" --arg actor "$GITHUB_ACTOR" \
+            --arg run_url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --arg finished_at "$(date -u +%FT%TZ)" --slurpfile images "$images" --slurpfile smoke "$smoke" \
+            '{kind: "deploy", environment: "qa", commit: $commit, result: $result, actor: $actor, run_url: $run_url,
+              finished_at: $finished_at, images: ($images[0] | map_values(sub("^[^/]+/"; ""))), smoke_tests: $smoke[0]}' \
+            | tee "$RUNNER_TEMP/qa-evidence.json"
+
+      - name: Upload the deployment evidence
+        if: always() && env.QA_COMMIT != ''
+        uses: actions/upload-artifact@v4
+        with:
+          name: qa-deploy-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/qa-evidence.json
+          if-no-files-found: warn
 
       - name: Remove temporary database bootstrap credentials
         if: always() && env.EKS_CLUSTER_NAME != '' && env.EKS_KUBECTL_READY == 'true'

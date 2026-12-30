@@ -1,0 +1,83 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: inventory-kardex
+  cloud:
+    config:
+      enabled: false
+  datasource:
+    # Aurora PostgreSQL in QA and Production; a local container otherwise.
+    url: ${DB_URL}
+    username: ${DB_USERNAME}
+    password: ${DB_PASSWORD}
+  flyway:
+    locations: classpath:db/migration
+    user: ${DB_MIGRATION_USERNAME:${DB_USERNAME}}
+    password: ${DB_MIGRATION_PASSWORD:${DB_PASSWORD}}
+    placeholders:
+      service_db_user: ${DB_USERNAME}
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS}
+    consumer:
+      auto-offset-reset: earliest
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      properties:
+        isolation.level: read_committed
+    producer:
+      acks: all
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      properties:
+        enable.idempotence: true
+        delivery.timeout.ms: 10000
+        request.timeout.ms: 5000
+        max.block.ms: 5000
+    listener:
+      ack-mode: record
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${KEYCLOAK_ISSUER_URI}
+          jwk-set-uri: ${KEYCLOAK_JWK_SET_URI}
+inventory:
+  grpc:
+    port: ${INVENTORY_GRPC_PORT:9084}
+  events:
+    enabled: ${INVENTORY_EVENTS_ENABLED:true}
+    sale-recorded-topic: ${SALE_RECORDED_TOPIC:sale.recorded.v1}
+    waste-recorded-topic: ${WASTE_RECORDED_TOPIC:waste.recorded.v1}
+  outbox:
+    relay:
+      enabled: ${INVENTORY_OUTBOX_RELAY_ENABLED:true}
+      interval: ${INVENTORY_OUTBOX_RELAY_INTERVAL:1s}
+      topic:
+        stock-received: ${STOCK_RECEIVED_TOPIC:stock.received.v1}
+        stock-risk-detected: ${STOCK_RISK_DETECTED_TOPIC:stock.risk-detected.v1}
+  # Spoilage risk (AM-74): lots expiring within the horizon whose stock will not sell in time.
+  risk:
+    enabled: ${INVENTORY_RISK_ENABLED:true}
+    interval: ${INVENTORY_RISK_INTERVAL:30m}
+    horizon-days: ${INVENTORY_RISK_HORIZON_DAYS:3}
+    lookback-days: ${INVENTORY_RISK_LOOKBACK_DAYS:14}
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_SERVER_URL}
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      probes:
+        enabled: true
+      group:
+        liveness:
+          include: livenessState
+        readiness:
+          include: readinessState,db

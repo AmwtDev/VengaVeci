@@ -1,0 +1,40 @@
+// Stock availability, served by Inventory and Stock Ledger and called by POS Sales (AM-51).
+// The caller sends the user's Keycloak access token in the "authorization" metadata ("Bearer <token>").
+// Inventory validates it like a REST call and takes the tenant only from its tenant_id claim.
+syntax = "proto3";
+
+package vengaveci.inventory.v1;
+
+option java_multiple_files = true;
+option java_package = "com.vengaveci.contracts.inventory.v1";
+option java_outer_classname = "StockAvailabilityProto";
+
+service StockAvailability {
+  // Returns, for each requested product, the tenant's on-hand quantity and whether it covers the quantity
+  // asked for. A product with no stock record has 0 on hand. Errors: UNAUTHENTICATED (missing or invalid
+  // token), PERMISSION_DENIED (role or tenant), INVALID_ARGUMENT (bad product ID or quantity, 1 to 100 items).
+  rpc CheckAvailability(CheckAvailabilityRequest) returns (CheckAvailabilityResponse);
+}
+
+message CheckAvailabilityRequest {
+  repeated ItemRequest items = 1;
+}
+
+message ItemRequest {
+  // UUID of the catalog product.
+  string product_id = 1;
+  // Exact decimal with up to three places, above zero (units, kilograms, liters), for example "2.5".
+  string quantity = 2;
+}
+
+message CheckAvailabilityResponse {
+  repeated ItemAvailability items = 1;
+}
+
+message ItemAvailability {
+  string product_id = 1;
+  // Exact decimal with three places; may be negative when sales outran recorded receipts.
+  string on_hand = 2;
+  // True when on_hand is at least the requested quantity.
+  bool available = 3;
+}

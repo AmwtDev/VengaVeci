@@ -15,13 +15,38 @@ const sessionCookie = 'vengaveci_session';
 const sessionLifetimeSeconds = 8 * 60 * 60;
 const secureCookie = process.env.NODE_ENV === 'production';
 const n8nWebhook = process.env.N8N_EVENTS_WEBHOOK_URL || '';
-const staticRoot = fileURLToPath(new URL('./dist/', import.meta.url));
+// Origin of the private evidence bucket (AM-68): browsers upload to and show photos from its presigned URLs.
+const evidenceOrigin = safeOrigin(process.env.EVIDENCE_BUCKET_ORIGIN || '');
+const staticRoot = resolve(fileURLToPath(new URL('./dist/', import.meta.url)));
 const sessions = new Map();
 const pendingLogins = new Map();
 const services = {
   '/api/identity/': process.env.IDENTITY_SERVICE_URL || 'http://127.0.0.1:8081',
   '/api/stores/': process.env.STORE_SERVICE_URL || 'http://127.0.0.1:8082',
+  '/api/catalog/': process.env.CATALOG_SERVICE_URL || 'http://127.0.0.1:8083',
+  '/api/inventory/': process.env.INVENTORY_SERVICE_URL || 'http://127.0.0.1:8084',
+  '/api/sales/': process.env.SALES_SERVICE_URL || 'http://127.0.0.1:8085',
+  '/api/waste/': process.env.WASTE_SERVICE_URL || 'http://127.0.0.1:8086',
+  '/api/promotions/': process.env.PROMOTIONS_SERVICE_URL || 'http://127.0.0.1:8087',
+  '/api/storefront/': process.env.STOREFRONT_SERVICE_URL || 'http://127.0.0.1:8088',
+  '/api/analytics/': process.env.ANALYTICS_SERVICE_URL || 'http://127.0.0.1:8089',
+  '/api/assistant/': process.env.ASSISTANT_SERVICE_URL || 'http://127.0.0.1:8090',
 };
+
+function safeOrigin(value) {
+  if (!value) return '';
+  try {
+    const url = new URL(value);
+    return ['https:', 'http:'].includes(url.protocol) ? url.origin : '';
+  } catch {
+    console.warn('EVIDENCE_BUCKET_ORIGIN is not a URL; photos stay blocked by the CSP.');
+    return '';
+  }
+}
+
+// Headers the services read and the browser may set: retries stay idempotent and logs share one correlation id.
+const forwardedRequestHeaders = ['content-type', 'idempotency-key', 'x-correlation-id'];
+const forwardedResponseHeaders = ['idempotent-replayed', 'x-correlation-id'];
 
 function randomToken(bytes = 32) {
   return randomBytes(bytes).toString('base64url');
@@ -275,7 +300,9 @@ async function proxyApi(request, response, requestUrl, prefix) {
       method: request.method,
       headers: {
         ...(authenticated ? { authorization: `Bearer ${authenticated.session.accessToken}` } : {}),
-        ...(request.headers['content-type'] ? { 'content-type': request.headers['content-type'] } : {}),
+        ...Object.fromEntries(forwardedRequestHeaders
+          .filter((name) => typeof request.headers[name] === 'string' && request.headers[name].length <= 200)
+          .map((name) => [name, request.headers[name]])),
         accept: request.headers.accept || 'application/json',
       },
       body: ['GET', 'HEAD'].includes(request.method) ? undefined : request,
@@ -283,6 +310,9 @@ async function proxyApi(request, response, requestUrl, prefix) {
       redirect: 'manual',
     });
     response.writeHead(upstream.status, {
+      ...Object.fromEntries(forwardedResponseHeaders
+        .filter((name) => upstream.headers.has(name))
+        .map((name) => [name, upstream.headers.get(name)])),
       'content-type': upstream.headers.get('content-type') || 'application/json; charset=utf-8',
       'cache-control': 'no-store',
       'x-content-type-options': 'nosniff',
@@ -341,7 +371,7 @@ async function serveFrontend(request, response, requestUrl) {
     'x-content-type-options': 'nosniff',
     'x-frame-options': 'DENY',
     'referrer-policy': 'strict-origin-when-cross-origin',
-    'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'",
+    'content-security-policy': contentSecurityPolicy,
   });
   response.end(request.method === 'HEAD' ? undefined : body);
 }
@@ -358,6 +388,18 @@ async function logout(request, response) {
   }).toString();
   sendJson(response, 200, { logoutUrl: endSession.toString() }, { 'set-cookie': cookieHeader('', 0) });
 }
+
+const contentSecurityPolicy = [
+  "default-src 'self'",
+  "script-src 'self'",
+  "style-src 'self' 'unsafe-inline'",
+  `img-src 'self' data:${evidenceOrigin ? ` ${evidenceOrigin}` : ''}`,
+  "font-src 'self' data:",
+  `connect-src 'self'${evidenceOrigin ? ` ${evidenceOrigin}` : ''}`,
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+].join('; ');
 
 const server = createServer(async (request, response) => {
   removeExpiredState();
@@ -408,5 +450,11 @@ server.listen(port, host, () => {
   console.log(`Frontend origin: ${origin}`);
   console.log(`Identity API: ${services['/api/identity/']}`);
   console.log(`Stores API:   ${services['/api/stores/']}`);
+  console.log(`Catalog API:  ${services['/api/catalog/']}`);
+  console.log(`Inventory API: ${services['/api/inventory/']}`);
+  console.log(`Sales API:    ${services['/api/sales/']}`);
+  console.log(`Waste API:    ${services['/api/waste/']}`);
+  console.log(`Promotions API: ${services['/api/promotions/']}`);
+  console.log(`Evidence bucket origin: ${evidenceOrigin || 'not set (photos need EVIDENCE_BUCKET_ORIGIN behind the BFF)'}`);
   console.log(`Cookie HttpOnly/SameSite=Strict${secureCookie ? '/Secure' : ' (Secure se activa en producción HTTPS)'}`);
 });

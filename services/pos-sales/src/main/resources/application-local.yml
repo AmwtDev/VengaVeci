@@ -1,0 +1,33 @@
+server:
+  port: 8085
+
+spring:
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9094}
+
+sales:
+  dynamodb:
+    endpoint: ${DYNAMODB_ENDPOINT:http://127.0.0.1:8000}
+    create-table: ${SALES_CREATE_TABLE:true}
+  inventory:
+    grpc-target: ${INVENTORY_GRPC_TARGET:127.0.0.1:9084}
+  catalog:
+    base-url: ${CATALOG_SERVICE_URL:http://127.0.0.1:8083}
+
+eureka:
+  client:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never

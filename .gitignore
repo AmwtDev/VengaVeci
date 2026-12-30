@@ -34,3 +34,4 @@ local.properties
 kubeconfig*
 
 sonar-project.properties
+apps/web/.test-build/

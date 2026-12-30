@@ -1,0 +1,820 @@
+openapi: 3.0.3
+info:
+  title: VengaVeci Expenses and Waste API
+  version: 0.1.0
+  description: Sprint 4 Expenses and Waste operations (AM-64, AM-65, AM-66, AM-68). Routes are proposed by these issues and
+    need product owner approval; 02 Synchronous API Specification does not list them yet. Errors use the shared DEC-37
+    format. The tenant always comes from the verified tenant_id claim. Money is integer cents; waste quantities are
+    exact decimals with up to three places.
+servers:
+- url: /
+tags:
+- name: Expenses
+- name: Waste
+paths:
+  /api/v1/expenses:
+    post:
+      tags:
+      - Expenses
+      operationId: recordExpense
+      summary: Record an operating expense
+      description: Records an expense. The date is the store's calendar day (America/Guayaquil) and cannot be in the
+        future. OTHER needs a description. A repeated Idempotency-Key with the same body returns the first expense
+        with Idempotent-Replayed true; with a different body it returns 409. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateExpenseRequest'
+            examples:
+              electricity:
+                value:
+                  category: UTILITIES
+                  amountCents: 4250
+                  expenseDate: '2026-12-28'
+                  description: Planilla de luz de diciembre
+      responses:
+        '201':
+          description: Expense recorded, or the first expense returned again for a repeated key.
+          headers:
+            Idempotent-Replayed:
+              description: true when the key was already used with the same body.
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyReused'
+    get:
+      tags:
+      - Expenses
+      operationId: listExpenses
+      summary: List expenses, newest first, with the total of the filter
+      description: totalCents is the sum of every expense that matches the filter, across all pages. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/FromDate'
+      - $ref: '#/components/parameters/ToDate'
+      - name: category
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/ExpenseCategory'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of expenses.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ExpenseList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/expenses/{expenseId}:
+    get:
+      tags:
+      - Expenses
+      operationId: getExpense
+      summary: Get one expense
+      description: Another tenant's expense returns 404, the same as a missing one. OWNER only.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - name: expenseId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Identifier'
+      responses:
+        '200':
+          description: The expense.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Expense'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/waste:
+    post:
+      tags:
+      - Waste
+      operationId: recordWaste
+      summary: Record waste (merma)
+      description: Records one or more products written off with a reason, and writes a WasteRecorded.v1 event to the
+        outbox in the same transaction; the relay publishes it to Kafka topic waste.recorded.v1. occurredAt defaults
+        to now and can be at most 5 minutes in the future. Idempotency-Key works as for expenses. OWNER or CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateWasteRequest'
+            examples:
+              expiredMilk:
+                value:
+                  note: Leche vencida en la nevera
+                  items:
+                  - productId: a3d9b2e1-7c44-4f0a-8e21-5b6c9d0e1f23
+                    quantity: 3
+                    reason: EXPIRED
+      responses:
+        '201':
+          description: Waste recorded, or the first record returned again for a repeated key.
+          headers:
+            Idempotent-Replayed:
+              description: true when the key was already used with the same body.
+              schema:
+                type: boolean
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRecord'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/IdempotencyKeyReused'
+    get:
+      tags:
+      - Waste
+      operationId: listWaste
+      summary: List waste records, newest first
+      description: from and to are the store's calendar days (America/Guayaquil), both included. OWNER or CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/FromDate'
+      - $ref: '#/components/parameters/ToDate'
+      - $ref: '#/components/parameters/Limit'
+      - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: One page of waste records.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+  /api/v1/waste/{wasteId}:
+    get:
+      tags:
+      - Waste
+      operationId: getWaste
+      summary: Get one waste record
+      description: Another tenant's record returns 404, the same as a missing one. OWNER or CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - name: wasteId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Identifier'
+      responses:
+        '200':
+          description: The waste record.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WasteRecord'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/waste/{wasteId}/evidence:
+    post:
+      tags:
+      - Waste
+      operationId: requestWasteEvidenceUpload
+      summary: Get a time-limited URL to upload an evidence photograph
+      description: Registers a pending photograph of the waste record and returns a presigned URL. The client PUTs
+        the file to that URL with the returned headers before it expires (5 minutes), then calls the confirmation
+        route. JPEG, PNG or WebP, at most 10 MB, at most 5 photographs per record. OWNER or CASHIER (AM-68).
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/WasteIdPath'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateEvidenceRequest'
+            examples:
+              photo:
+                value:
+                  contentType: image/jpeg
+                  sizeBytes: 245760
+      responses:
+        '201':
+          description: Pending photograph registered, with its upload URL.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceUpload'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/EvidenceConflict'
+    get:
+      tags:
+      - Waste
+      operationId: listWasteEvidence
+      summary: List the evidence photographs of a waste record
+      description: Uploaded photographs come with a download URL that expires after 5 minutes. OWNER or CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/WasteIdPath'
+      responses:
+        '200':
+          description: The photographs, oldest first.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EvidenceList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/waste/{wasteId}/evidence/{evidenceId}/confirmation:
+    post:
+      tags:
+      - Waste
+      operationId: confirmWasteEvidence
+      summary: Confirm that a photograph was uploaded
+      description: The service checks the stored file. A file that is missing gives 409; one that is larger than
+        10 MB or of another type than declared is deleted and gives 422. Confirming twice returns the same result.
+        OWNER or CASHIER.
+      security:
+      - bearerAuth: []
+      parameters:
+      - $ref: '#/components/parameters/CorrelationId'
+      - $ref: '#/components/parameters/WasteIdPath'
+      - name: evidenceId
+        in: path
+        required: true
+        schema:
+          $ref: '#/components/schemas/Identifier'
+      responses:
+        '200':
+          description: The photograph, now UPLOADED.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Evidence'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/EvidenceConflict'
+        '422':
+          $ref: '#/components/responses/EvidenceRejected'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    CorrelationId:
+      name: X-Correlation-Id
+      in: header
+      required: false
+      description: Correlation identifier. The API gateway generates one when this header is absent.
+      schema:
+        type: string
+      example: corr-91da52f1
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Makes a retried request store once. Scoped to the tenant.
+      schema:
+        type: string
+        pattern: ^[A-Za-z0-9._:-]{1,100}$
+      example: gasto-2026-12-28-luz
+    WasteIdPath:
+      name: wasteId
+      in: path
+      required: true
+      schema:
+        $ref: '#/components/schemas/Identifier'
+    FromDate:
+      name: from
+      in: query
+      required: false
+      description: First calendar day included (America/Guayaquil).
+      schema:
+        type: string
+        format: date
+    ToDate:
+      name: to
+      in: query
+      required: false
+      description: Last calendar day included (America/Guayaquil).
+      schema:
+        type: string
+        format: date
+    Limit:
+      name: limit
+      in: query
+      required: false
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 50
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      schema:
+        type: string
+        pattern: ^[1-9][0-9]{0,18}$
+  responses:
+    ValidationError:
+      description: The request does not match its schema.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            validationError:
+              value:
+                code: VALIDATION_ERROR
+                message: The request does not match its schema.
+                details:
+                - items[0].quantity
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    Unauthorized:
+      description: The token is missing, invalid, expired, or has the wrong audience.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            unauthorized:
+              value:
+                code: UNAUTHORIZED
+                message: Authentication is required.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    Forbidden:
+      description: The caller's role or tenant does not allow the operation.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            forbidden:
+              value:
+                code: FORBIDDEN
+                message: The caller's role or tenant does not allow the operation.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    IdempotencyKeyReused:
+      description: The Idempotency-Key was already used with a different body.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            idempotencyKeyReused:
+              value:
+                code: IDEMPOTENCY_KEY_REUSED
+                message: The Idempotency-Key was already used for a different request.
+                details:
+                - Idempotency-Key
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    NotFound:
+      description: The record does not exist in the caller's tenant.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notFound:
+              value:
+                code: WASTE_NOT_FOUND
+                message: The waste record was not found.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    EvidenceConflict:
+      description: EVIDENCE_LIMIT_REACHED (5 photographs already) or EVIDENCE_NOT_UPLOADED (nothing stored yet).
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            notUploaded:
+              value:
+                code: EVIDENCE_NOT_UPLOADED
+                message: The photograph has not been uploaded yet.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+    EvidenceRejected:
+      description: The stored file is larger than 10 MB or not of the declared type; it was deleted.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+          examples:
+            rejected:
+              value:
+                code: EVIDENCE_REJECTED
+                message: The uploaded file is not an allowed image or is too large; it was removed.
+                details: []
+                correlationId: corr-91da52f1
+                timestamp: '2026-12-28T12:00:00Z'
+  schemas:
+    Identifier:
+      type: string
+      format: uuid
+    Timestamp:
+      type: string
+      format: date-time
+    ExpenseCategory:
+      type: string
+      enum:
+      - RENT
+      - UTILITIES
+      - SUPPLIES
+      - TRANSPORT
+      - SALARIES
+      - MAINTENANCE
+      - TAXES
+      - OTHER
+    WasteReason:
+      type: string
+      enum:
+      - EXPIRED
+      - DAMAGED
+      - SPOILED
+      - OTHER
+    Quantity:
+      type: number
+      exclusiveMinimum: true
+      minimum: 0
+      maximum: 1000000
+      description: Up to three decimal places.
+    CreateExpenseRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - category
+      - amountCents
+      - expenseDate
+      properties:
+        storeId:
+          $ref: '#/components/schemas/Identifier'
+        category:
+          $ref: '#/components/schemas/ExpenseCategory'
+        amountCents:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 1000000000
+        expenseDate:
+          type: string
+          format: date
+        description:
+          type: string
+          maxLength: 200
+          description: Required when category is OTHER.
+        supplierReference:
+          type: string
+          maxLength: 120
+    Expense:
+      type: object
+      required:
+      - expenseId
+      - tenantId
+      - storeId
+      - category
+      - amountCents
+      - expenseDate
+      - description
+      - supplierReference
+      - createdAt
+      properties:
+        expenseId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        storeId:
+          type: string
+          format: uuid
+          nullable: true
+        category:
+          $ref: '#/components/schemas/ExpenseCategory'
+        amountCents:
+          type: integer
+          format: int64
+        expenseDate:
+          type: string
+          format: date
+        description:
+          type: string
+          nullable: true
+        supplierReference:
+          type: string
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+    ExpenseList:
+      type: object
+      required:
+      - items
+      - totalCents
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Expense'
+        totalCents:
+          type: integer
+          format: int64
+        nextCursor:
+          type: string
+          nullable: true
+    CreateWasteRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      properties:
+        storeId:
+          $ref: '#/components/schemas/Identifier'
+        occurredAt:
+          $ref: '#/components/schemas/Timestamp'
+        note:
+          type: string
+          maxLength: 200
+        items:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            $ref: '#/components/schemas/WasteItemRequest'
+    WasteItemRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - productId
+      - quantity
+      - reason
+      properties:
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+        reason:
+          $ref: '#/components/schemas/WasteReason'
+    WasteRecord:
+      type: object
+      required:
+      - wasteId
+      - tenantId
+      - storeId
+      - occurredAt
+      - note
+      - createdAt
+      - items
+      properties:
+        wasteId:
+          $ref: '#/components/schemas/Identifier'
+        tenantId:
+          $ref: '#/components/schemas/Identifier'
+        storeId:
+          type: string
+          format: uuid
+          nullable: true
+        occurredAt:
+          $ref: '#/components/schemas/Timestamp'
+        note:
+          type: string
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WasteItem'
+    WasteItem:
+      type: object
+      required:
+      - lineNumber
+      - productId
+      - quantity
+      - reason
+      properties:
+        lineNumber:
+          type: integer
+        productId:
+          $ref: '#/components/schemas/Identifier'
+        quantity:
+          $ref: '#/components/schemas/Quantity'
+        reason:
+          $ref: '#/components/schemas/WasteReason'
+    WasteList:
+      type: object
+      required:
+      - items
+      - nextCursor
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/WasteRecord'
+        nextCursor:
+          type: string
+          nullable: true
+    EvidenceStatus:
+      type: string
+      enum:
+      - PENDING_UPLOAD
+      - UPLOADED
+    CreateEvidenceRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - contentType
+      - sizeBytes
+      properties:
+        contentType:
+          type: string
+          enum:
+          - image/jpeg
+          - image/png
+          - image/webp
+        sizeBytes:
+          type: integer
+          format: int64
+          minimum: 1
+          maximum: 10485760
+    EvidenceUpload:
+      type: object
+      required:
+      - evidenceId
+      - status
+      - uploadUrl
+      - uploadMethod
+      - uploadHeaders
+      - expiresAt
+      properties:
+        evidenceId:
+          $ref: '#/components/schemas/Identifier'
+        status:
+          $ref: '#/components/schemas/EvidenceStatus'
+        uploadUrl:
+          type: string
+          description: Presigned URL of the private bucket. Treat it as a secret until it expires.
+        uploadMethod:
+          type: string
+          enum:
+          - PUT
+        uploadHeaders:
+          type: object
+          description: Headers the upload must carry, such as Content-Type.
+          additionalProperties:
+            type: string
+        expiresAt:
+          $ref: '#/components/schemas/Timestamp'
+    Evidence:
+      type: object
+      required:
+      - evidenceId
+      - contentType
+      - status
+      - sizeBytes
+      - createdAt
+      - uploadedAt
+      - downloadUrl
+      - downloadExpiresAt
+      properties:
+        evidenceId:
+          $ref: '#/components/schemas/Identifier'
+        contentType:
+          type: string
+        status:
+          $ref: '#/components/schemas/EvidenceStatus'
+        sizeBytes:
+          type: integer
+          format: int64
+          nullable: true
+        createdAt:
+          $ref: '#/components/schemas/Timestamp'
+        uploadedAt:
+          type: string
+          format: date-time
+          nullable: true
+        downloadUrl:
+          type: string
+          nullable: true
+          description: Present in lists for uploaded photographs; expires at downloadExpiresAt.
+        downloadExpiresAt:
+          type: string
+          format: date-time
+          nullable: true
+    EvidenceList:
+      type: object
+      required:
+      - items
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/Evidence'
+    Error:
+      type: object
+      required:
+      - code
+      - message
+      - details
+      - correlationId
+      - timestamp
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        details:
+          type: array
+          items:
+            type: string
+        correlationId:
+          type: string
+        timestamp:
+          $ref: '#/components/schemas/Timestamp'

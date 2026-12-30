@@ -113,6 +113,299 @@ services:
       retries: 6
     restart: unless-stopped
 
+  visual-catalog:
+    profiles: ["microservices"]
+    image: vengaveci/visual-catalog:local
+    build:
+      context: .
+      dockerfile: services/visual-catalog/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      CATALOG_DB_USER: ${CATALOG_DB_USER:?Set CATALOG_DB_USER in .env.local}
+      CATALOG_DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env.local}
+      DB_URL: jdbc:postgresql://catalog-microservice-db:5432/catalog
+      DB_USERNAME: ${CATALOG_DB_USER:?Set CATALOG_DB_USER in .env.local}
+      DB_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:${CATALOG_SERVICE_PORT:-8083}:8083"
+    depends_on:
+      catalog-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8083/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  inventory-kardex:
+    profiles: ["microservices"]
+    image: vengaveci/inventory-kardex:local
+    build:
+      context: .
+      dockerfile: services/inventory-kardex/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      INVENTORY_DB_USER: ${INVENTORY_DB_USER:?Set INVENTORY_DB_USER in .env.local}
+      INVENTORY_DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.local}
+      DB_URL: jdbc:postgresql://inventory-microservice-db:5432/inventory
+      DB_USERNAME: ${INVENTORY_DB_USER:?Set INVENTORY_DB_USER in .env.local}
+      DB_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INVENTORY_GRPC_PORT: "9084"
+    ports:
+      - "127.0.0.1:${INVENTORY_SERVICE_PORT:-8084}:8084"
+      - "127.0.0.1:${INVENTORY_GRPC_HOST_PORT:-9084}:9084"
+    depends_on:
+      kafka:
+        condition: service_started
+      inventory-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8084/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  pos-sales:
+    profiles: ["microservices"]
+    image: vengaveci/pos-sales:local
+    build:
+      context: .
+      dockerfile: services/pos-sales/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      DYNAMODB_ENDPOINT: http://pos-sales-dynamodb:8000
+      SALES_CREATE_TABLE: "true"
+      CATALOG_SERVICE_URL: http://visual-catalog:8083
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      INVENTORY_GRPC_TARGET: inventory-kardex:9084
+    ports:
+      - "127.0.0.1:${SALES_SERVICE_PORT:-8085}:8085"
+    depends_on:
+      kafka:
+        condition: service_started
+      pos-sales-dynamodb:
+        condition: service_started
+      visual-catalog:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8085/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  expenses-waste:
+    profiles: ["microservices"]
+    image: vengaveci/expenses-waste:local
+    build:
+      context: .
+      dockerfile: services/expenses-waste/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      WASTE_DB_USER: ${WASTE_DB_USER:?Set WASTE_DB_USER in .env.local}
+      WASTE_DB_PASSWORD: ${WASTE_DB_PASSWORD:?Set WASTE_DB_PASSWORD in .env.local}
+      DB_URL: jdbc:postgresql://waste-microservice-db:5432/waste
+      DB_USERNAME: ${WASTE_DB_USER:?Set WASTE_DB_USER in .env.local}
+      DB_PASSWORD: ${WASTE_DB_PASSWORD:?Set WASTE_DB_PASSWORD in .env.local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # S3Mock stands in for the private evidence bucket; browsers reach it on 127.0.0.1.
+      S3_ENDPOINT: http://waste-evidence-s3:9090
+      S3_PUBLIC_ENDPOINT: http://127.0.0.1:${WASTE_EVIDENCE_S3_PORT:-9090}
+      WASTE_EVIDENCE_CREATE_BUCKET: "true"
+    ports:
+      - "127.0.0.1:${WASTE_SERVICE_PORT:-8086}:8086"
+    depends_on:
+      kafka:
+        condition: service_started
+      waste-evidence-s3:
+        condition: service_started
+      waste-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8086/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  promotion-rules:
+    profiles: ["microservices"]
+    image: vengaveci/promotion-rules:local
+    build:
+      context: .
+      dockerfile: services/promotion-rules/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      DYNAMODB_ENDPOINT: http://promotion-rules-dynamodb:8000
+      PROMOTIONS_CREATE_TABLE: "true"
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${PROMOTIONS_SERVICE_PORT:-8087}:8087"
+    depends_on:
+      kafka:
+        condition: service_started
+      promotion-rules-dynamodb:
+        condition: service_started
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8087/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  storefront-orders:
+    profiles: ["microservices"]
+    image: vengaveci/storefront-orders:local
+    build:
+      context: .
+      dockerfile: services/storefront-orders/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      DB_URL: jdbc:postgresql://storefront-microservice-db:5432/storefront
+      DB_USERNAME: ${STOREFRONT_DB_USER:?Set STOREFRONT_DB_USER in .env.local}
+      DB_PASSWORD: ${STOREFRONT_DB_PASSWORD:?Set STOREFRONT_DB_PASSWORD in .env.local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${STOREFRONT_SERVICE_PORT:-8088}:8088"
+    depends_on:
+      kafka:
+        condition: service_started
+      storefront-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8088/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  analytics-audit:
+    profiles: ["microservices"]
+    image: vengaveci/analytics-audit:local
+    build:
+      context: .
+      dockerfile: services/analytics-audit/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      DB_URL: jdbc:postgresql://analytics-microservice-db:5432/analytics
+      DB_USERNAME: ${ANALYTICS_DB_USER:?Set ANALYTICS_DB_USER in .env.local}
+      DB_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Set ANALYTICS_DB_PASSWORD in .env.local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      # The raw event archive shares S3Mock with the waste evidence, in its own bucket.
+      S3_ENDPOINT: http://waste-evidence-s3:9090
+      ANALYTICS_RAW_EVENTS_CREATE_BUCKET: "true"
+    ports:
+      - "127.0.0.1:${ANALYTICS_SERVICE_PORT:-8089}:8089"
+    depends_on:
+      kafka:
+        condition: service_started
+      waste-evidence-s3:
+        condition: service_started
+      analytics-microservice-db:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8089/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
+  ai-assistant:
+    profiles: ["microservices"]
+    image: vengaveci/ai-assistant:local
+    build:
+      context: .
+      dockerfile: services/ai-assistant/Dockerfile
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+      SPRING_CLOUD_CONFIG_ENABLED: "false"
+      SPRING_CLOUD_DISCOVERY_ENABLED: "false"
+      EUREKA_CLIENT_ENABLED: "false"
+      KEYCLOAK_ISSUER_URI: ${KEYCLOAK_ISSUER_URI:?Set KEYCLOAK_ISSUER_URI in .env.local}
+      KEYCLOAK_JWK_SET_URI: http://keycloak:8080/realms/vengaveci/protocol/openid-connect/certs
+      MONGODB_URI: mongodb://${ASSISTANT_MONGO_USER:?Set ASSISTANT_MONGO_USER in .env.local}:${ASSISTANT_MONGO_PASSWORD:?Set ASSISTANT_MONGO_PASSWORD in .env.local}@assistant-mongo:27017/assistant?authSource=admin
+      RABBITMQ_ADDRESSES: assistant-rabbitmq:5672
+      RABBITMQ_USERNAME: ${ASSISTANT_RABBITMQ_USER:?Set ASSISTANT_RABBITMQ_USER in .env.local}
+      RABBITMQ_PASSWORD: ${ASSISTANT_RABBITMQ_PASSWORD:?Set ASSISTANT_RABBITMQ_PASSWORD in .env.local}
+      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+    ports:
+      - "127.0.0.1:${ASSISTANT_SERVICE_PORT:-8090}:8090"
+    depends_on:
+      kafka:
+        condition: service_started
+      assistant-mongo:
+        condition: service_healthy
+      assistant-rabbitmq:
+        condition: service_healthy
+      keycloak:
+        condition: service_started
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://127.0.0.1:8090/actuator/health/readiness || exit 1"]
+      interval: 10s
+      timeout: 3s
+      start_period: 45s
+      retries: 6
+    restart: unless-stopped
+
   identity-microservice-db:
     profiles: ["microservices"]
     image: postgres:16.6-alpine
@@ -142,6 +435,157 @@ services:
       interval: 5s
       timeout: 3s
       retries: 20
+
+  catalog-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: catalog
+      POSTGRES_USER: ${CATALOG_DB_USER:?Set CATALOG_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${CATALOG_DB_PASSWORD:?Set CATALOG_DB_PASSWORD in .env.local}
+    volumes:
+      - catalog-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  inventory-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: inventory
+      POSTGRES_USER: ${INVENTORY_DB_USER:?Set INVENTORY_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${INVENTORY_DB_PASSWORD:?Set INVENTORY_DB_PASSWORD in .env.local}
+    volumes:
+      - inventory-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  waste-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: waste
+      POSTGRES_USER: ${WASTE_DB_USER:?Set WASTE_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${WASTE_DB_PASSWORD:?Set WASTE_DB_PASSWORD in .env.local}
+    volumes:
+      - waste-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  storefront-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: storefront
+      POSTGRES_USER: ${STOREFRONT_DB_USER:?Set STOREFRONT_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${STOREFRONT_DB_PASSWORD:?Set STOREFRONT_DB_PASSWORD in .env.local}
+    volumes:
+      - storefront-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  analytics-microservice-db:
+    profiles: ["microservices"]
+    image: postgres:16.6-alpine
+    environment:
+      POSTGRES_DB: analytics
+      POSTGRES_USER: ${ANALYTICS_DB_USER:?Set ANALYTICS_DB_USER in .env.local}
+      POSTGRES_PASSWORD: ${ANALYTICS_DB_PASSWORD:?Set ANALYTICS_DB_PASSWORD in .env.local}
+    volumes:
+      - analytics-microservice-db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  # The AI Assistant keeps its recommendations in MongoDB (ADR-002) and queues jobs and owner notifications in
+  # RabbitMQ; n8n can read owner.notify.
+  assistant-mongo:
+    profiles: ["microservices"]
+    image: mongo:7.0
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${ASSISTANT_MONGO_USER:?Set ASSISTANT_MONGO_USER in .env.local}
+      MONGO_INITDB_ROOT_PASSWORD: ${ASSISTANT_MONGO_PASSWORD:?Set ASSISTANT_MONGO_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:${ASSISTANT_MONGO_HOST_PORT:-27017}:27017"
+    volumes:
+      - assistant-mongo-data:/data/db
+    healthcheck:
+      test: ["CMD-SHELL", "mongosh --quiet --eval \"db.adminCommand('ping').ok\" | grep -q 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  assistant-rabbitmq:
+    profiles: ["microservices"]
+    image: rabbitmq:3.13-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: ${ASSISTANT_RABBITMQ_USER:?Set ASSISTANT_RABBITMQ_USER in .env.local}
+      RABBITMQ_DEFAULT_PASS: ${ASSISTANT_RABBITMQ_PASSWORD:?Set ASSISTANT_RABBITMQ_PASSWORD in .env.local}
+    ports:
+      - "127.0.0.1:${ASSISTANT_RABBITMQ_HOST_PORT:-5672}:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - assistant-rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD-SHELL", "rabbitmq-diagnostics -q ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+
+  # DynamoDB Local keeps sales in memory: they are lost when the container stops.
+  pos-sales-dynamodb:
+    profiles: ["microservices"]
+    image: amazon/dynamodb-local:2.5.4
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+
+  # DynamoDB Local keeps promotions in memory: they are lost when the container stops.
+  promotion-rules-dynamodb:
+    profiles: ["microservices"]
+    image: amazon/dynamodb-local:2.5.4
+    command: ["-jar", "DynamoDBLocal.jar", "-inMemory", "-sharedDb"]
+
+  waste-evidence-s3:
+    profiles: ["microservices"]
+    image: adobe/s3mock:3.12.0
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_RETAIN_FILES_ON_EXIT: "false"
+    ports:
+      - "127.0.0.1:${WASTE_EVIDENCE_S3_PORT:-9090}:9090"
+    restart: unless-stopped
+
+  # Single-node Kafka (KRaft) standing in for Amazon MSK. Containers use kafka:9092; the host uses 127.0.0.1:9094.
+  kafka:
+    profiles: ["microservices"]
+    image: apache/kafka-native:3.8.0
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,EXTERNAL://:9094
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,EXTERNAL://127.0.0.1:9094
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT,EXTERNAL:PLAINTEXT
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_INTER_BROKER_LISTENER_NAME: PLAINTEXT
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "true"
+    ports:
+      - "127.0.0.1:${KAFKA_HOST_PORT:-9094}:9094"
 
   n8n:
     profiles: ["automation"]
@@ -180,4 +624,11 @@ volumes:
   store-db-data:
   identity-microservice-db-data:
   store-microservice-db-data:
+  catalog-microservice-db-data:
+  inventory-microservice-db-data:
+  waste-microservice-db-data:
+  storefront-microservice-db-data:
+  analytics-microservice-db-data:
+  assistant-mongo-data:
+  assistant-rabbitmq-data:
   n8n-data:

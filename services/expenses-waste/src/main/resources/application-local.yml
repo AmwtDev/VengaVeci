@@ -1,0 +1,34 @@
+server:
+  port: 8086
+
+spring:
+  cloud:
+    config:
+      enabled: false
+    discovery:
+      enabled: false
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:127.0.0.1:9094}
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://127.0.0.1:5437/waste}
+    username: ${DB_USERNAME:${WASTE_DB_USER}}
+    password: ${DB_PASSWORD:${WASTE_DB_PASSWORD}}
+
+waste:
+  evidence:
+    endpoint: ${S3_ENDPOINT:http://127.0.0.1:9090}
+    public-endpoint: ${S3_PUBLIC_ENDPOINT:http://127.0.0.1:9090}
+    create-bucket: ${WASTE_EVIDENCE_CREATE_BUCKET:true}
+
+eureka:
+  client:
+    enabled: false
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: never
