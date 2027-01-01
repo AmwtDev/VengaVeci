@@ -279,8 +279,20 @@ async function handleLocalMockEvent(request, response) {
   return sendJson(response, 202, { accepted: true, notificationSentToN8n: accepted });
 }
 
+// The configured service decides the host; the request only supplies the path and the query.
+function upstreamUrlFor(upstreamPath, search, prefix) {
+  const url = new URL(services[prefix]);
+  url.pathname = upstreamPath;
+  url.search = search;
+  return url;
+}
+
 async function proxyApi(request, response, requestUrl, prefix) {
-  const healthPath = /\/actuator\/health(?:\/|$)/.test(requestUrl.pathname);
+  const upstreamPath = requestUrl.pathname.slice(prefix.length - 1);
+  if (upstreamPath.includes('//')) {
+    return sendJson(response, 400, { code: 'INVALID_PATH', message: 'La ruta no es válida.' });
+  }
+  const healthPath = /^\/actuator\/health(?:\/(?:liveness|readiness))?$/.test(upstreamPath);
   let authenticated = null;
   try {
     authenticated = healthPath ? null : await getSession(request);
@@ -293,8 +305,7 @@ async function proxyApi(request, response, requestUrl, prefix) {
   if (!['GET', 'HEAD'].includes(request.method) && request.headers.origin !== origin) {
     return sendJson(response, 403, { code: 'ORIGIN_REJECTED', message: 'Origen de solicitud no permitido.' });
   }
-  const upstreamPath = requestUrl.pathname.slice(prefix.length - 1);
-  const upstreamUrl = new URL(upstreamPath + requestUrl.search, services[prefix]);
+  const upstreamUrl = upstreamUrlFor(upstreamPath, requestUrl.search, prefix);
   try {
     const upstream = await fetch(upstreamUrl, {
       method: request.method,
@@ -401,9 +412,14 @@ const contentSecurityPolicy = [
   "form-action 'self'",
 ].join('; ');
 
-const server = createServer(async (request, response) => {
+async function handleRequest(request, response) {
   removeExpiredState();
-  const requestUrl = new URL(request.url || '/', origin);
+  let requestUrl;
+  try {
+    requestUrl = new URL(request.url || '/', origin);
+  } catch {
+    return sendJson(response, 400, { message: 'La ruta no es válida.' });
+  }
   if (requestUrl.pathname === '/auth/login' && request.method === 'GET') return createLogin(response, requestUrl);
   if (requestUrl.pathname === '/auth/register' && request.method === 'GET') {
     requestUrl.searchParams.set('flow', 'register');
@@ -443,6 +459,15 @@ const server = createServer(async (request, response) => {
   if (prefix) return proxyApi(request, response, requestUrl, prefix);
   if (['GET', 'HEAD'].includes(request.method)) return serveFrontend(request, response, requestUrl);
   sendJson(response, 404, { message: 'BFF route not found.' });
+}
+
+// One failed request must never stop the process for everyone else.
+const server = createServer((request, response) => {
+  handleRequest(request, response).catch((error) => {
+    console.error(`Request failed: ${error.message}`);
+    if (response.headersSent) response.destroy();
+    else sendJson(response, 500, { message: 'No se pudo completar la solicitud.' });
+  });
 });
 
 server.listen(port, host, () => {
